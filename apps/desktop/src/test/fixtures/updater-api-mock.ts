@@ -10,15 +10,6 @@ export const IDLE_UPDATE_STATE: AppUpdateState = {
   status: "idle",
 };
 
-export function createIdleUpdateState(
-  overrides: Partial<AppUpdateState> = {}
-): AppUpdateState {
-  return {
-    ...IDLE_UPDATE_STATE,
-    ...overrides,
-  };
-}
-
 export function setUpdaterState(state: AppUpdateState) {
   let stateChangeListener: ((state: AppUpdateState) => void) | null = null;
   const onStateChange = vi.fn((listener: (state: AppUpdateState) => void) => {

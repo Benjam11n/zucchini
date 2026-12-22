@@ -12,7 +12,7 @@ describe("CategorySettingsCard", () => {
       <CategorySettingsCard
         fieldErrors={{}}
         onChange={vi.fn()}
-        settings={createDefaultAppSettings("Asia/Singapore")}
+        settings={createDefaultAppSettings()}
       />
     );
 
@@ -23,7 +23,7 @@ describe("CategorySettingsCard", () => {
 
   it("updates the category label and color through the settings draft", () => {
     const onChange = vi.fn();
-    const settings = createDefaultAppSettings("Asia/Singapore");
+    const settings = createDefaultAppSettings();
 
     render(
       <CategorySettingsCard
@@ -79,7 +79,7 @@ describe("CategorySettingsCard", () => {
   });
 
   it("updates icon picker labels when category names change", () => {
-    const settings = createDefaultAppSettings("Asia/Singapore");
+    const settings = createDefaultAppSettings();
 
     const { rerender } = render(
       <CategorySettingsCard

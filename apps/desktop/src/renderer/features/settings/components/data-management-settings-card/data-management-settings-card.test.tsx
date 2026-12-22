@@ -2,25 +2,14 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import type { SettingsPageActions } from "@/renderer/features/settings/settings.types";
-import type { BackupRestorePreview } from "@/shared/contracts/api/desktop-api";
+import type {
+  BackupRestorePreview,
+  DesktopApi,
+} from "@/shared/contracts/api/desktop-api";
 import { createDefaultAppSettings } from "@/shared/domain/settings";
 import { installMockDesktopApi } from "@/test/fixtures/desktop-api-mock";
 
 import { DataManagementSettingsCard } from "./data-management-settings-card";
-
-const storage = new Map<string, string>();
-const localStorageMock = {
-  getItem(key: string) {
-    return storage.get(key) ?? null;
-  },
-  removeItem(key: string) {
-    storage.delete(key);
-  },
-  setItem(key: string, value: string) {
-    storage.set(key, value);
-  },
-};
 
 function createRestorePreview(
   overrides: Partial<BackupRestorePreview> = {}
@@ -63,9 +52,7 @@ function createRestorePreview(
   };
 }
 
-function setDesktopApi(
-  overrides: Partial<ReturnType<typeof installMockDesktopApi>> = {}
-) {
+function setDesktopApi(overrides: Partial<DesktopApi> = {}) {
   return installMockDesktopApi({
     chooseBackupForRestore: vi.fn(() => Promise.resolve(null)),
     clearData: vi.fn(() => Promise.resolve(true)),
@@ -83,48 +70,16 @@ function setDesktopApi(
   });
 }
 
-function renderCard(
-  options: {
-    actions?: Partial<SettingsPageActions["dataManagement"]>;
-    onChange?: (settings: ReturnType<typeof createDefaultAppSettings>) => void;
-  } = {}
-) {
-  const settings = createDefaultAppSettings("Asia/Singapore");
-  const actions = {
-    chooseBackupForRestore: () => window.desktop.chooseBackupForRestore(),
-    clearData: () => {
-      localStorage.removeItem("zucchini_last_state");
-      return window.desktop.clearData();
-    },
-    exportBackup: () => window.desktop.exportBackup(),
-    exportCsvData: () => window.desktop.exportCsvData(),
-    getLatestAutoBackupRestorePreview: () =>
-      window.desktop.getLatestAutoBackupRestorePreview(),
-    openAutoBackupFolder: () => window.desktop.openAutoBackupFolder(),
-    openDataFolder: () => window.desktop.openDataFolder(),
-    restoreBackup: (restoreId: string) =>
-      window.desktop.restoreBackup(restoreId),
-    ...options.actions,
-  } satisfies SettingsPageActions["dataManagement"];
-
-  return render(
+function renderCard(onChange = vi.fn()) {
+  render(
     <DataManagementSettingsCard
-      actions={actions}
-      onChange={options.onChange ?? vi.fn()}
-      settings={settings}
+      onChange={onChange}
+      settings={createDefaultAppSettings()}
     />
   );
 }
 
 describe("data management settings card", () => {
-  beforeEach(() => {
-    storage.clear();
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: localStorageMock,
-    });
-  });
-
   it("opens the local data folder from settings", async () => {
     const habits = setDesktopApi();
 
@@ -133,7 +88,7 @@ describe("data management settings card", () => {
     fireEvent.click(screen.getByRole("button", { name: /open folder/iu }));
 
     await waitFor(() => {
-      expect(habits.openDataFolder.mock.calls).toHaveLength(1);
+      expect(habits.openDataFolder).toHaveBeenCalledOnce();
     });
     await expect(
       screen.findByText(/opened zucchini in your file manager/iu)
@@ -148,7 +103,7 @@ describe("data management settings card", () => {
     fireEvent.click(screen.getByRole("button", { name: /export backup/iu }));
 
     await waitFor(() => {
-      expect(habits.exportBackup.mock.calls).toHaveLength(1);
+      expect(habits.exportBackup).toHaveBeenCalledOnce();
     });
     await waitFor(() => {
       expect(
@@ -165,7 +120,7 @@ describe("data management settings card", () => {
     fireEvent.click(screen.getByRole("button", { name: /export csv/iu }));
 
     await waitFor(() => {
-      expect(habits.exportCsvData.mock.calls).toHaveLength(1);
+      expect(habits.exportCsvData).toHaveBeenCalledOnce();
     });
     await waitFor(() => {
       expect(
@@ -274,7 +229,7 @@ describe("data management settings card", () => {
     fireEvent.click(screen.getByRole("button", { name: /restore latest/iu }));
 
     await waitFor(() => {
-      expect(screen.getAllByText(/no auto backup yet/iu)).toHaveLength(2);
+      expect(screen.getAllByText(/no auto backup yet/iu)).toHaveLength(1);
     });
   });
 
@@ -297,7 +252,7 @@ describe("data management settings card", () => {
   it("warns before clearing local data", async () => {
     const habits = setDesktopApi();
     localStorage.setItem(
-      "zucchini_last_state",
+      "zucchini_last_streak",
       JSON.stringify({ stale: true })
     );
 
@@ -314,18 +269,18 @@ describe("data management settings card", () => {
     );
 
     await waitFor(() => {
-      expect(habits.clearData.mock.calls).toHaveLength(1);
+      expect(habits.clearData).toHaveBeenCalledOnce();
     });
-    expect(localStorage.getItem("zucchini_last_state")).toBeNull();
+    expect(localStorage.getItem("zucchini_last_streak")).toBeNull();
   });
 
   it("updates auto backup cadence", () => {
     setDesktopApi();
     const onChange = vi.fn();
 
-    renderCard({ onChange });
+    renderCard(onChange);
 
-    fireEvent.change(screen.getByLabelText(/auto backup cadence/iu), {
+    fireEvent.change(screen.getByLabelText("Auto backups"), {
       target: { value: "daily" },
     });
 
@@ -344,7 +299,7 @@ describe("data management settings card", () => {
     );
 
     await waitFor(() => {
-      expect(habits.openAutoBackupFolder.mock.calls).toHaveLength(1);
+      expect(habits.openAutoBackupFolder).toHaveBeenCalledOnce();
     });
   });
 });

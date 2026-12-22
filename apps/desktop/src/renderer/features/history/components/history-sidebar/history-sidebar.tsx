@@ -3,50 +3,31 @@ import { CalendarDays, Target, Timer } from "lucide-react";
 import {
   formatFocusMinutes,
   getDailyCompletionPercent,
+  getHistoryMonthStats,
 } from "@/renderer/features/history/lib/history-timeline";
-import type {
-  HistoryMonthStats,
-  HistoryTrendPoint,
-} from "@/renderer/features/history/lib/history-timeline";
+import { useHistoryMonth } from "@/renderer/features/history/state/use-history-month";
 import { HabitActivityRingGlyph } from "@/renderer/shared/components/app/activity-ring/habit-activity-ring-glyph/habit-activity-ring-glyph";
 import { Separator } from "@/renderer/shared/components/ui/separator";
-import { cn } from "@/renderer/shared/lib/class-names";
+import { getHistoryDailyCounts } from "@/renderer/shared/history/history-daily-counts";
 import { formatDateKey } from "@/shared/domain/date-format";
-import type { HistorySummaryDay } from "@/shared/domain/history";
 
 import { SidebarMetric } from "../sidebar-metric/sidebar-metric";
 import { TrendLine } from "../trend-line/trend-line";
 
-interface HistorySidebarProps {
-  monthStats: HistoryMonthStats;
-  monthLabel: string;
-  selectedDay: HistorySummaryDay | null;
-  todayDate: string;
-  trendPoints: HistoryTrendPoint[];
-}
-
-export function HistorySidebar({
-  monthStats,
-  monthLabel,
-  selectedDay,
-  todayDate,
-  trendPoints,
-}: HistorySidebarProps) {
-  let selectedDayDailyCompleted = 0;
-  let selectedDayDailyTotal = 0;
-
-  if (selectedDay) {
-    for (const category of selectedDay.categoryProgress) {
-      selectedDayDailyCompleted += category.completed;
-      selectedDayDailyTotal += category.total;
-    }
-  }
+export function HistorySidebar({ todayDate }: { todayDate: string }) {
+  const { days, month, selectedDay } = useHistoryMonth();
+  const monthStats = getHistoryMonthStats(days);
+  const trendPoints = days.toReversed().map((day) => ({
+    date: day.date,
+    percent: getDailyCompletionPercent(day),
+  }));
+  const dailyCounts = selectedDay && getHistoryDailyCounts(selectedDay);
 
   return (
     <div className="grid min-w-0 gap-6">
       <section className="grid gap-4">
         <h2 className="text-base font-semibold tracking-tight text-foreground">
-          {monthLabel}
+          {formatDateKey(`${month}-01`, "monthYear")}
         </h2>
 
         <div className="flex justify-center py-1">
@@ -62,7 +43,7 @@ export function HistorySidebar({
           </div>
         </div>
 
-        {selectedDay ? (
+        {selectedDay && dailyCounts ? (
           <div className="grid gap-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-medium text-foreground">
@@ -77,7 +58,7 @@ export function HistorySidebar({
             <SidebarMetric
               icon={Target}
               label="Daily habits"
-              value={`${selectedDayDailyCompleted}/${selectedDayDailyTotal}`}
+              value={`${dailyCounts.completed}/${dailyCounts.total}`}
             />
             <SidebarMetric
               icon={Timer}
@@ -132,12 +113,7 @@ export function HistorySidebar({
         />
         <div className="pt-1 text-xs text-muted-foreground">
           Best day{" "}
-          <span
-            className={cn(
-              "font-medium text-foreground",
-              !monthStats.bestDay && "text-muted-foreground"
-            )}
-          >
+          <span className="font-medium text-foreground">
             {monthStats.bestDay
               ? `${formatDateKey(
                   monthStats.bestDay.date,

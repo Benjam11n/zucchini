@@ -1,184 +1,81 @@
-import type {
-  ContributionCell,
-  ContributionIntensity,
-  ContributionWeek,
-} from "@/renderer/features/history/history.types";
 import type { HistoryStatus } from "@/renderer/shared/components/app/history-status/lib/history-status-ui";
 import { getHistoryDailyCounts } from "@/renderer/shared/history/history-daily-counts";
-import type { HistoryDailyCountDay } from "@/renderer/shared/history/history-daily-counts";
-import { formatDateKey } from "@/shared/domain/date-format";
+import { getActivityStatus } from "@/renderer/shared/history/history-summary";
 import { addDays, endOfWeek, startOfWeek } from "@/shared/domain/date-key";
-import type { DailySummary } from "@/shared/domain/streak";
+import type { HistorySummaryDay } from "@/shared/domain/history";
 
-const DAY_IN_WEEK = 7;
-const MAX_CONTRIBUTION_INTENSITY = 4;
+export type ContributionIntensity = 0 | 1 | 2 | 3 | 4;
 
-function getCompletionCounts(day: HistoryDailyCountDay | null): {
+export interface ContributionCell {
   completedCount: number;
+  date: string;
+  intensity: ContributionIntensity;
+  isToday: boolean;
+  status: HistoryStatus;
   totalCount: number;
-} {
-  if (!day) {
-    return {
-      completedCount: 0,
-      totalCount: 0,
-    };
-  }
-
-  const { completed, total } = getHistoryDailyCounts(day);
-
-  return { completedCount: completed, totalCount: total };
 }
 
-function getContributionIntensity(
-  completedCount: number,
-  maxCompletedCount: number
-): ContributionIntensity {
-  if (completedCount === 0 || maxCompletedCount === 0) {
-    return 0;
-  }
-
-  return Math.min(
-    MAX_CONTRIBUTION_INTENSITY,
-    Math.ceil((completedCount / maxCompletedCount) * MAX_CONTRIBUTION_INTENSITY)
-  ) as ContributionIntensity;
-}
-
-function getContributionStatus(
-  summary: DailySummary | null,
-  isToday?: boolean
-): HistoryStatus {
-  if (!summary) {
-    return isToday ? "in-progress" : "empty";
-  }
-
-  if (summary.freezeUsed) {
-    return "freeze";
-  }
-
-  if (summary.dayStatus === "sick") {
-    return "sick";
-  }
-
-  if (summary.dayStatus === "rest") {
-    return "rest";
-  }
-
-  if (summary.dayStatus === "rescheduled") {
-    return "rescheduled";
-  }
-
-  if (summary.allCompleted) {
-    return "complete";
-  }
-
-  return isToday ? "in-progress" : "missed";
-}
-
-export function buildContributionWeeks(
-  history: HistoryDailyCountDay[],
-  range?: {
-    endDate: string;
-    startDate: string;
-    todayDate?: string;
-  }
-): ContributionWeek[] {
-  if (history.length === 0 && !range) {
-    return [];
-  }
-
-  const sortedHistory = [...history].toSorted((left, right) =>
-    left.date.localeCompare(right.date)
+/** The cells of a year padded to whole weeks, in date order. */
+export function buildContributionCells(
+  history: HistorySummaryDay[],
+  year: number,
+  todayDate: string
+): ContributionCell[] {
+  const dayByDate = new Map(history.map((day) => [day.date, day]));
+  const maxCompletedCount = Math.max(
+    1,
+    ...history.map((day) => getHistoryDailyCounts(day).completed)
   );
-  const firstDate = range?.startDate ?? sortedHistory[0]?.date;
-  const lastDate = range?.endDate ?? sortedHistory.at(-1)?.date;
-
-  if (!firstDate || !lastDate) {
-    return [];
-  }
-
-  const firstCellDate = startOfWeek(firstDate);
-  const lastCellDate = endOfWeek(lastDate);
-  const todayDate = range?.todayDate ?? lastDate;
-  const historyDayByDate = new Map(sortedHistory.map((day) => [day.date, day]));
-  let maxCompletedCount = 0;
-
-  for (const day of sortedHistory) {
-    const { completedCount } = getCompletionCounts(day);
-    maxCompletedCount = Math.max(maxCompletedCount, completedCount);
-  }
+  const lastDate = endOfWeek(`${year}-12-31`);
   const cells: ContributionCell[] = [];
 
-  let cursor = firstCellDate;
+  for (
+    let date = startOfWeek(`${year}-01-01`);
+    date <= lastDate;
+    date = addDays(date, 1)
+  ) {
+    const day = dayByDate.get(date);
+    const isToday = date === todayDate;
+    const { completed, total } = getHistoryDailyCounts(
+      day ?? { categoryProgress: [] }
+    );
 
-  while (cursor.localeCompare(lastCellDate) <= 0) {
-    const day = historyDayByDate.get(cursor) ?? null;
-    const summary = day?.summary ?? null;
-    const { completedCount, totalCount } = getCompletionCounts(day);
-
-    const isToday = cursor === todayDate;
     cells.push({
-      completedCount,
-      date: cursor,
-      intensity: getContributionIntensity(completedCount, maxCompletedCount),
+      completedCount: completed,
+      date,
+      intensity: Math.ceil(
+        (completed / maxCompletedCount) * 4
+      ) as ContributionIntensity,
       isToday,
-      status: getContributionStatus(summary, isToday),
-      summary,
-      totalCount,
-    });
-
-    cursor = addDays(cursor, 1);
-  }
-
-  const weeks: ContributionWeek[] = [];
-
-  for (let index = 0; index < cells.length; index += DAY_IN_WEEK) {
-    const firstCell = cells[index];
-
-    if (!firstCell) {
-      continue;
-    }
-
-    weeks.push({
-      cells: cells.slice(index, index + DAY_IN_WEEK),
-      key: firstCell.date,
+      status: day ? getActivityStatus(day.summary, isToday) : "empty",
+      totalCount: total,
     });
   }
 
-  return weeks;
+  return cells;
 }
 
-export function formatContributionLabel(cell: ContributionCell): string {
-  const dateLabel = formatDateKey(cell.date, "fullDateWithDayLong");
+const STATUS_DETAILS: Record<HistoryStatus, string> = {
+  complete: "All daily habits completed",
+  empty: "No tracked data",
+  freeze: "Freeze used to preserve streak",
+  "in-progress": "Still in progress",
+  missed: "Day ended incomplete",
+  rescheduled: "Unfinished habits moved",
+  rest: "Rest day preserved streak",
+  sick: "Sick day preserved streak",
+};
 
-  if (!cell.summary) {
-    return `${dateLabel}: no tracked data`;
-  }
-
-  if (cell.totalCount === 0) {
-    return `${dateLabel}: no daily habits tracked`;
-  }
-
-  const completionLabel = `${cell.completedCount} of ${cell.totalCount} daily habits completed`;
-
-  if (cell.summary.dayStatus === "sick") {
-    return `${dateLabel}: ${completionLabel}, sick day preserved streak`;
-  }
-
-  if (cell.summary.dayStatus === "rest") {
-    return `${dateLabel}: ${completionLabel}, rest day preserved streak`;
-  }
-
-  if (cell.summary.dayStatus === "rescheduled") {
-    return `${dateLabel}: ${completionLabel}, unfinished habits moved`;
-  }
-
-  if (cell.summary.freezeUsed) {
-    return `${dateLabel}: ${completionLabel}, freeze used to preserve streak`;
-  }
-
-  if (cell.isToday) {
-    return `${dateLabel}: ${completionLabel} so far`;
-  }
-
-  return `${dateLabel}: ${completionLabel}`;
+export function describeContribution({
+  completedCount,
+  status,
+  totalCount,
+}: ContributionCell): { completion: string; detail: string } {
+  return {
+    completion:
+      totalCount === 0
+        ? "No daily habits tracked"
+        : `${completedCount}/${totalCount} daily habits completed`,
+    detail: STATUS_DETAILS[status],
+  };
 }

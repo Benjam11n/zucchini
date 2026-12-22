@@ -1,11 +1,7 @@
-import { Settings2 } from "lucide-react";
 import { VisuallyHidden } from "radix-ui";
-import { useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactNode } from "react";
 
 import { HabitManagementContent } from "@/renderer/shared/components/app/habit-management/habit-management-content/habit-management-content";
-import type { HabitManagementActions } from "@/renderer/shared/components/app/habit-management/habit-management.types";
-import { Button } from "@/renderer/shared/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -14,30 +10,23 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/renderer/shared/components/ui/dialog";
+import type { RunTodayCommand } from "@/shared/contracts/ipc/app-command-registry";
 import type { Habit } from "@/shared/domain/habit";
 
 interface TodayHabitManagerDialogProps {
-  actions: HabitManagementActions;
   habits: Habit[];
-  trigger?: ReactElement;
+  onCommand: RunTodayCommand;
+  trigger: ReactNode;
 }
 
 export function TodayHabitManagerDialog({
+  habits,
+  onCommand,
   trigger,
-  ...props
 }: TodayHabitManagerDialogProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const triggerElement = trigger ?? (
-    <Button size="sm" type="button" variant="outline">
-      <Settings2 className="size-4" />
-      Manage
-    </Button>
-  );
-
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger asChild>{triggerElement}</DialogTrigger>
-
+    <Dialog>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="flex max-h-[88vh] flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>Manage habits</DialogTitle>
@@ -48,11 +37,8 @@ export function TodayHabitManagerDialog({
             </DialogDescription>
           </VisuallyHidden.Root>
         </DialogHeader>
-
         <div className="min-h-0 overflow-y-auto p-6">
-          <div className="grid gap-3">
-            <HabitManagementContent {...props} />
-          </div>
+          <HabitManagementContent habits={habits} onCommand={onCommand} />
         </div>
       </DialogContent>
     </Dialog>

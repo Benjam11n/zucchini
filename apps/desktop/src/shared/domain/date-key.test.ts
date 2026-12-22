@@ -1,10 +1,8 @@
 import {
+  addMonths,
   endOfIsoWeek,
-  getDateKeyMonth,
-  getMonthOffset,
-  getMonthRange,
+  endOfMonth,
   getPreviousCompletedIsoWeek,
-  getYearRange,
   isMonday,
   startOfMonth,
   startOfIsoWeek,
@@ -42,19 +40,9 @@ describe("iSO week helpers", () => {
     expect(toDateKeyInTimeZone(instant, "Asia/Singapore")).toBe("2026-03-09");
   });
 
-  it("computes shared month and year helpers", () => {
+  it("moves between months", () => {
     expect(startOfMonth("2026-03-13")).toBe("2026-03-01");
-    expect(getMonthRange(new Date(2026, 2, 13))).toStrictEqual({
-      endDate: "2026-03-31",
-      startDate: "2026-03-01",
-    });
-    expect(getYearRange(2026)).toStrictEqual({
-      endDate: "2026-12-31",
-      startDate: "2026-01-01",
-    });
-    expect(getMonthOffset(new Date(2026, 2, 13), -1)).toStrictEqual(
-      new Date(2026, 1, 1)
-    );
-    expect(getDateKeyMonth("2026-03-13")).toBe(3);
+    expect(endOfMonth("2026-03-13")).toBe("2026-03-31");
+    expect(addMonths("2026-03-31", -1)).toBe("2026-02-01");
   });
 });

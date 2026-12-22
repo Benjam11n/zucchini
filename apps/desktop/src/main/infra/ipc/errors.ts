@@ -1,11 +1,4 @@
 import { IpcValidationError } from "@/main/infra/ipc/validation";
-/**
- * IPC error serialization.
- *
- * Converts internal error types (`IpcValidationError`, `DatabaseError`, or
- * unknown errors) into the `SerializedAppIpcError` shape that the preload
- * bridge can safely forward to the renderer.
- */
 import { DatabaseError } from "@/main/ports/database-error";
 import type { SerializedAppIpcError } from "@/shared/contracts/ipc/app-errors";
 

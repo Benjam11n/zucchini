@@ -1,46 +1,33 @@
 import { cn } from "@/renderer/shared/lib/class-names";
 
+const WIDTH = 180;
+const HEIGHT = 44;
+
 interface SparklineProps {
-  ariaLabel?: string;
   className?: string;
-  height?: number;
+  /** Percentages, oldest first. */
   points: number[];
-  width?: number;
 }
 
-export function Sparkline({
-  ariaLabel,
-  className,
-  height = 44,
-  points,
-  width = 180,
-}: SparklineProps) {
-  const safePoints =
-    points.length > 1 ? points : [points.at(0) ?? 0, points.at(0) ?? 0];
-  const polyline = safePoints
-    .map((point, index) => {
-      const x =
-        safePoints.length === 1
-          ? width
-          : (index / (safePoints.length - 1)) * width;
-      const y = height - (Math.max(0, Math.min(100, point)) / 100) * height;
-
-      return `${x},${y}`;
-    })
-    .join(" ");
+export function Sparkline({ className, points }: SparklineProps) {
+  // A single point becomes a flat line.
+  const linePoints = points.length === 1 ? [...points, ...points] : points;
 
   return (
     <svg
-      aria-hidden={ariaLabel ? undefined : true}
-      aria-label={ariaLabel}
+      aria-hidden="true"
       className={cn("h-12 w-full overflow-visible", className)}
       preserveAspectRatio="none"
-      role={ariaLabel ? "img" : undefined}
-      viewBox={`0 0 ${width} ${height}`}
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
     >
       <polyline
         fill="none"
-        points={polyline}
+        points={linePoints
+          .map(
+            (point, index) =>
+              `${(index / (linePoints.length - 1)) * WIDTH},${HEIGHT * (1 - point / 100)}`
+          )
+          .join(" ")}
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"

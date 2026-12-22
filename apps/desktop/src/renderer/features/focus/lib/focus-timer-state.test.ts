@@ -1,108 +1,53 @@
-import { minutesMs } from "@/test/fixtures/focus-test-utils";
-
 import {
+  createPartialFocusSessionInput,
   createRunningBreakTimerState,
   createRunningFocusTimerState,
   pauseFocusTimerState,
   resumeFocusTimerState,
-  skipBreakFocusTimerState,
 } from "./focus-timer-state";
 
+const MINUTE_MS = 60_000;
+const at = (time: string) => new Date(`2026-03-08T${time}:00.000Z`);
+const running = createRunningFocusTimerState(at("09:00"), 25 * MINUTE_MS);
+
 describe("focus timer state", () => {
-  it("pauses and resumes using end-time math", () => {
-    const running = createRunningFocusTimerState(
-      new Date("2026-03-08T09:00:00.000Z"),
-      minutesMs(25),
-      2
-    );
-    const paused = pauseFocusTimerState(
-      running,
-      new Date("2026-03-08T09:10:00.000Z")
-    );
+  it("keeps the remaining time across a pause", () => {
+    const paused = pauseFocusTimerState(running, at("09:10"));
+    expect(paused).toMatchObject({
+      endsAt: null,
+      remainingMs: 15 * MINUTE_MS,
+      status: "paused",
+    });
 
-    expect(paused.status).toBe("paused");
-    expect(paused.remainingMs).toBe(minutesMs(15));
-
-    const resumed = resumeFocusTimerState(
-      paused,
-      new Date("2026-03-08T09:12:00.000Z")
-    );
-
-    expect(resumed.status).toBe("running");
-    expect(resumed).toMatchObject({
-      breakVariant: null,
-      completedFocusCycles: 2,
+    expect(resumeFocusTimerState(paused, at("09:12"))).toMatchObject({
       endsAt: "2026-03-08T09:27:00.000Z",
       status: "running",
     });
   });
 
-  it("stores long-break metadata on a running break", () => {
-    const runningBreak = createRunningBreakTimerState({
-      breakDurationMs: minutesMs(15),
-      breakVariant: "long",
-      completedFocusCycles: 4,
-      focusDurationMs: minutesMs(25),
-      now: new Date("2026-03-08T09:00:00.000Z"),
-      timerSessionId: "timer-session-long",
-    });
+  it("records only the focused time of an interrupted block", () => {
+    const paused = pauseFocusTimerState(running, at("09:10"));
 
-    expect(runningBreak).toMatchObject({
-      breakVariant: "long",
-      completedFocusCycles: 4,
-      phase: "break",
-      remainingMs: minutesMs(15),
-      status: "running",
+    expect(createPartialFocusSessionInput(paused, at("09:30"))).toMatchObject({
+      completedAt: "2026-03-08T09:30:00.000Z",
+      durationSeconds: 600,
+      entryKind: "partial",
     });
   });
 
-  it("returns to the base idle state when skipping a long break", () => {
+  it("records nothing for a break or a block that just started", () => {
     const runningBreak = createRunningBreakTimerState({
-      breakDurationMs: minutesMs(15),
-      breakVariant: "long",
-      completedFocusCycles: 4,
-      focusDurationMs: minutesMs(25),
-      now: new Date("2026-03-08T09:00:00.000Z"),
-      timerSessionId: "timer-session-long",
-    });
-
-    const skippedBreak = skipBreakFocusTimerState(
-      runningBreak,
-      minutesMs(25),
-      new Date("2026-03-08T09:15:00.000Z")
-    );
-
-    expect(skippedBreak).toMatchObject({
-      breakVariant: null,
-      completedFocusCycles: 0,
-      phase: "focus",
-      status: "idle",
-      timerSessionId: null,
-    });
-  });
-
-  it("preserves the cycle count when skipping a short break", () => {
-    const runningBreak = createRunningBreakTimerState({
-      breakDurationMs: minutesMs(5),
+      breakDurationMs: 5 * MINUTE_MS,
       breakVariant: "short",
-      completedFocusCycles: 2,
-      focusDurationMs: minutesMs(25),
-      now: new Date("2026-03-08T09:00:00.000Z"),
-      timerSessionId: "timer-session-short",
+      completedFocusCycles: 1,
+      focusDurationMs: 25 * MINUTE_MS,
+      now: at("09:00"),
+      timerSessionId: "run-1",
     });
 
-    const skippedBreak = skipBreakFocusTimerState(
-      runningBreak,
-      minutesMs(25),
-      new Date("2026-03-08T09:05:00.000Z")
-    );
-
-    expect(skippedBreak).toMatchObject({
-      breakVariant: null,
-      completedFocusCycles: 2,
-      phase: "focus",
-      status: "running",
-      timerSessionId: "timer-session-short",
-    });
+    expect(
+      createPartialFocusSessionInput(runningBreak, at("09:03"))
+    ).toBeNull();
+    expect(createPartialFocusSessionInput(running, at("09:00"))).toBeNull();
   });
 });

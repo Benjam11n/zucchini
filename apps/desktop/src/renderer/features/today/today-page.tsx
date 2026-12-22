@@ -1,12 +1,5 @@
-/**
- * Today tab page.
- *
- * This screen turns today's habit state into the daily flow the user sees:
- * recent history, streak summary, daily checklist, periodic habits, and
- * celebration toasts.
- */
-import { ListChecks, Plus } from "lucide-react";
-import { memo, useMemo } from "react";
+import { Plus, Settings2 } from "lucide-react";
+import { useState } from "react";
 
 import { CarryoverChecklist } from "@/renderer/features/today/components/carryover-checklist/carryover-checklist";
 import { HabitChecklist } from "@/renderer/features/today/components/habit-checklist/habit-checklist";
@@ -16,205 +9,206 @@ import { TodayCelebrationOverlay } from "@/renderer/features/today/components/to
 import { TodayHabitManagerDialog } from "@/renderer/features/today/components/today-habit-manager-dialog/today-habit-manager-dialog";
 import { TodayHistoryCarousel } from "@/renderer/features/today/components/today-history-carousel/today-history-carousel";
 import { TodayKeyboardHint } from "@/renderer/features/today/components/today-keyboard-hint/today-keyboard-hint";
-import { useHistoricalTodaySelection } from "@/renderer/features/today/hooks/use-historical-today-selection";
-import { useTodayCelebration } from "@/renderer/features/today/hooks/use-today-celebration";
-import { useTodayKeyboardRows } from "@/renderer/features/today/hooks/use-today-keyboard-rows";
-import { useTodayPopups } from "@/renderer/features/today/hooks/use-today-popups";
-import { splitTodayHabits } from "@/renderer/features/today/lib/split-today-habits";
-import type { TodayPageActions } from "@/renderer/features/today/today.types";
+import { useTodayFeedback } from "@/renderer/features/today/hooks/use-today-feedback";
+import { useTodayKeyboard } from "@/renderer/features/today/hooks/use-today-keyboard";
+import type { TodayKeyboardRow } from "@/renderer/features/today/hooks/use-today-keyboard";
+import {
+  getCarryoverRowId,
+  getHabitRowId,
+} from "@/renderer/features/today/lib/today-keyboard-row-ids";
 import { Button } from "@/renderer/shared/components/ui/button";
-import type { Habit } from "@/shared/domain/habit";
-import { isHabitPaused } from "@/shared/domain/habit";
+import type { RunTodayCommand } from "@/shared/contracts/ipc/app-command-registry";
+import {
+  HABIT_CATEGORY_SLOTS,
+  isDailyHabit,
+  isHabitPaused,
+} from "@/shared/domain/habit";
+import type { Habit, HabitWithStatus } from "@/shared/domain/habit";
+import type { HabitCarryover } from "@/shared/domain/habit-carryover";
 import type { HistoryDay, HistorySummaryDay } from "@/shared/domain/history";
 import type { TodayState } from "@/shared/read-models/today-state";
 
-const noopHabitMutation = () => Promise.resolve();
-
-interface TodayPageViewModel {
-  hasLoadedHistorySummary: boolean;
-  historyDayByDate: Record<string, HistoryDay | undefined>;
-  historySummary: HistorySummaryDay[];
-  isHistoryDayLoading: boolean;
-  loadingHistoryDayKey: string | null;
+interface TodayPageProps {
+  /** Newest day first. Null until it is loaded. */
+  history: HistorySummaryDay[] | null;
+  historyDays: Record<string, HistoryDay>;
   managedHabits: Habit[];
+  onCommand: RunTodayCommand;
+  onLoadHistoryDay: (date: string) => void;
   state: TodayState;
 }
 
-interface TodayPageProps {
-  actions: TodayPageActions;
-  viewModel: TodayPageViewModel;
-}
+const sortByCategory = <T extends Habit>(habits: T[]): T[] =>
+  HABIT_CATEGORY_SLOTS.flatMap(({ value }) =>
+    habits.filter(({ category }) => category === value)
+  );
 
-export const TodayPage = memo(function TodayPage({
-  actions,
-  viewModel,
-}: TodayPageProps) {
-  const {
-    hasLoadedHistorySummary,
-    historyDayByDate,
-    historySummary,
-    isHistoryDayLoading,
-    loadingHistoryDayKey,
-    managedHabits,
-    state,
-  } = viewModel;
-  const habitManagementActions = actions.habits;
-  const resumeHabit = habitManagementActions.resumeHabit ?? noopHabitMutation;
-  const { completedDailyHabitCount, dailyHabits, periodicHabits } = useMemo(
-    () => splitTodayHabits(state.habits),
-    [state.habits]
-  );
-  const carryoversComplete = (state.habitCarryovers ?? []).every(
-    (carryover) => carryover.completed
-  );
-  const streakEligibleCompletedCount = carryoversComplete
-    ? completedDailyHabitCount
-    : Math.min(completedDailyHabitCount, Math.max(dailyHabits.length - 1, 0));
-  const pausedHabits = useMemo(
-    () => managedHabits.filter(isHabitPaused),
-    [managedHabits]
-  );
-  const historicalHistorySummary = useMemo(
-    () => historySummary.filter((day) => day.date < state.date),
-    [historySummary, state.date]
-  );
-  const historicalTodaySelection = useHistoricalTodaySelection({
-    history: historicalHistorySummary,
-    historyDayByDate,
-    isHistoryDayLoading,
-    loadHistoryDay: actions.history.loadDay,
-    loadingHistoryDayKey,
-  });
-  const isViewingHistoricalDay = historicalTodaySelection.selectedDate !== null;
-  useTodayPopups({
-    completedCount: streakEligibleCompletedCount,
-    dailyHabits,
-    state,
-  });
+function CurrentToday({
+  managedHabits,
+  onCommand,
+  state,
+}: Pick<TodayPageProps, "managedHabits" | "onCommand" | "state">) {
+  const { dayStatus, habitCarryovers } = state;
+  const dailyHabits = state.habits.filter(isDailyHabit);
+  const periodicHabits = state.habits.filter((habit) => !isDailyHabit(habit));
 
-  const celebration = useTodayCelebration({
-    completedCount: streakEligibleCompletedCount,
-    dailyHabitCount: dailyHabits.length,
-    date: state.date,
-    streak: state.streak,
+  const toggleHabit = (habitId: number) =>
+    void onCommand({ payload: { habitId }, type: "habit.toggle" });
+  const toggleCarryover = ({ id: habitId, sourceDate }: HabitCarryover) =>
+    void onCommand({
+      payload: { habitId, sourceDate },
+      type: "today.toggleCarryover",
+    });
+  const changeProgress = (habitId: number, change: -1 | 1) =>
+    void onCommand({
+      payload: { habitId },
+      type:
+        change === 1 ? "habit.incrementProgress" : "habit.decrementProgress",
+    });
+
+  const createPeriodicRow = (habit: HabitWithStatus): TodayKeyboardRow => ({
+    id: getHabitRowId(habit),
+    isComplete: habit.completed,
+    kind: "periodic",
+    onActivate: () => changeProgress(habit.id, 1),
+    ...(habit.completedCount > 0
+      ? { onDecrement: () => changeProgress(habit.id, -1) }
+      : {}),
   });
-  const {
-    getRowProps,
-    handleIncrementPeriodicHabit,
-    handleToggleCarryover,
-    handleToggleDailyHabit,
-    keyboardHint,
-  } = useTodayKeyboardRows({
-    dailyHabits,
-    onDecrementHabitProgress: habitManagementActions.decrementProgress,
-    onIncrementHabitProgress: habitManagementActions.incrementProgress,
-    onToggleHabit: habitManagementActions.toggleHabit,
-    onToggleHabitCarryover: habitManagementActions.toggleCarryover,
-    periodicHabits,
-    state,
-  });
+  const { getRowProps, hintKind } = useTodayKeyboard([
+    ...(dayStatus ? [] : sortByCategory(dailyHabits)).map(
+      (habit): TodayKeyboardRow => ({
+        id: getHabitRowId(habit),
+        isComplete: habit.completed,
+        kind: "checklist",
+        onActivate: () => toggleHabit(habit.id),
+      })
+    ),
+    ...sortByCategory(habitCarryovers).map((carryover): TodayKeyboardRow => ({
+      id: getCarryoverRowId(carryover),
+      isComplete: carryover.completed,
+      kind: "checklist",
+      onActivate: () => toggleCarryover(carryover),
+    })),
+    ...periodicHabits
+      .filter(({ frequency }) => frequency === "weekly")
+      .map(createPeriodicRow),
+    ...periodicHabits
+      .filter(({ frequency }) => frequency === "monthly")
+      .map(createPeriodicRow),
+  ]);
+
+  const renderHabitManager = (trigger: React.ReactNode) => (
+    <TodayHabitManagerDialog
+      habits={managedHabits}
+      onCommand={onCommand}
+      trigger={trigger}
+    />
+  );
+
   return (
     <>
-      <TodayCelebrationOverlay celebration={celebration} />
-      <TodayKeyboardHint hint={keyboardHint} />
+      <TodayKeyboardHint kind={hintKind} />
 
-      <div
-        className="grid w-full min-w-0 max-w-full gap-6"
-        data-screenshot-ready={hasLoadedHistorySummary ? "true" : undefined}
-      >
-        <section className="min-w-0">
-          <TodayHistoryCarousel
-            hasLoadedHistorySummary={hasLoadedHistorySummary}
-            history={historicalHistorySummary}
-            onSelectDate={historicalTodaySelection.handleSelectDate}
-            selectedDate={historicalTodaySelection.selectedDate}
-          />
-        </section>
-
-        {isViewingHistoricalDay ? (
-          <section>
-            {historicalTodaySelection.isLoading ||
-            !historicalTodaySelection.selectedDay ? (
-              <div className="rounded-md border border-dashed border-border/60 bg-card/60 px-4 py-6 text-sm text-muted-foreground">
-                Loading history…
-              </div>
-            ) : (
-              <HistoricalTodayView
-                day={historicalTodaySelection.selectedDay}
-                onReturnToToday={historicalTodaySelection.handleClearSelection}
-              />
-            )}
-          </section>
-        ) : null}
-
-        {isViewingHistoricalDay ? null : (
-          <>
-            <section>
-              <HabitChecklist
-                icon={ListChecks}
-                completedCount={completedDailyHabitCount}
-                emptyMessage="No daily habits yet. Create one to start building momentum."
-                emptyAction={
-                  <TodayHabitManagerDialog
-                    actions={habitManagementActions}
-                    habits={managedHabits}
-                    trigger={
-                      <Button size="sm" type="button" variant="outline">
-                        <Plus className="size-4" />
-                        Create your first habit
-                      </Button>
-                    }
-                  />
-                }
-                headerActions={
-                  <TodayHabitManagerDialog
-                    actions={habitManagementActions}
-                    habits={managedHabits}
-                  />
-                }
-                habits={dailyHabits}
-                pausedHabits={pausedHabits}
-                isPaused={state.dayStatus !== null}
-                getKeyboardRowProps={getRowProps}
-                onResumeHabit={resumeHabit}
-                onToggleHabit={handleToggleDailyHabit}
-                {...(state.habitStreaks
-                  ? { habitStreaks: state.habitStreaks }
-                  : {})}
-                {...(state.categoryStreaks
-                  ? { categoryStreaks: state.categoryStreaks }
-                  : {})}
-              />
-            </section>
-
-            {state.habitCarryovers && state.habitCarryovers.length > 0 ? (
-              <section>
-                <CarryoverChecklist
-                  carryovers={state.habitCarryovers}
-                  getKeyboardRowProps={getRowProps}
-                  onToggleCarryover={handleToggleCarryover}
-                />
-              </section>
-            ) : null}
-
-            {periodicHabits.length > 0 ||
-            (state.focusQuotaGoals ?? []).length > 0 ? (
-              <section>
-                <PeriodicHabitChecklist
-                  dateKey={state.date}
-                  focusQuotaGoals={state.focusQuotaGoals ?? []}
-                  habits={periodicHabits}
-                  getKeyboardRowProps={getRowProps}
-                  onDecrementHabitProgress={
-                    habitManagementActions.decrementProgress
-                  }
-                  onIncrementHabitProgress={handleIncrementPeriodicHabit}
-                />
-              </section>
-            ) : null}
-          </>
+      <HabitChecklist
+        categoryStreaks={state.categoryStreaks}
+        disabled={dayStatus !== null}
+        emptyAction={renderHabitManager(
+          <Button size="sm" type="button" variant="outline">
+            <Plus className="size-4" />
+            Create your first habit
+          </Button>
         )}
-      </div>
+        emptyMessage="No daily habits yet. Create one to start building momentum."
+        getRowProps={getRowProps}
+        habitStreaks={state.habitStreaks}
+        habits={dailyHabits}
+        headerActions={renderHabitManager(
+          <Button size="sm" type="button" variant="outline">
+            <Settings2 className="size-4" />
+            Manage
+          </Button>
+        )}
+        onResume={(habitId) =>
+          void onCommand({ payload: { habitId }, type: "habit.resume" })
+        }
+        onToggle={toggleHabit}
+        pausedHabits={managedHabits.filter(isHabitPaused)}
+        title="Today"
+      />
+
+      {habitCarryovers.length > 0 ? (
+        <CarryoverChecklist
+          carryovers={habitCarryovers}
+          getRowProps={getRowProps}
+          onToggle={toggleCarryover}
+        />
+      ) : null}
+
+      <PeriodicHabitChecklist
+        dateKey={state.date}
+        focusQuotaGoals={state.focusQuotaGoals}
+        getRowProps={getRowProps}
+        habits={periodicHabits}
+        onChangeProgress={changeProgress}
+      />
     </>
   );
-});
+}
+
+export function TodayPage({
+  history,
+  historyDays,
+  managedHabits,
+  onCommand,
+  onLoadHistoryDay,
+  state,
+}: TodayPageProps) {
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const selectedDay = selectedDate ? historyDays[selectedDate] : undefined;
+
+  // The streak needs the daily habits and everything that was carried over.
+  const requiredHabits = [
+    ...state.habits.filter(isDailyHabit),
+    ...state.habitCarryovers,
+  ];
+  const isCelebrating = useTodayFeedback(
+    state,
+    requiredHabits.filter(({ completed }) => completed).length,
+    requiredHabits.length
+  );
+
+  return (
+    <div
+      className="grid w-full min-w-0 gap-6"
+      data-screenshot-ready={history ? "true" : undefined}
+    >
+      <TodayCelebrationOverlay isOpen={isCelebrating} />
+      <TodayHistoryCarousel
+        history={(history ?? []).filter(({ date }) => date < state.date)}
+        onSelectDate={(date) => {
+          setSelectedDate(date);
+          onLoadHistoryDay(date);
+        }}
+        selectedDate={selectedDate}
+      />
+
+      {selectedDate ? null : (
+        <CurrentToday
+          managedHabits={managedHabits}
+          onCommand={onCommand}
+          state={state}
+        />
+      )}
+      {selectedDate && !selectedDay ? (
+        <p className="text-sm text-muted-foreground">Loading history…</p>
+      ) : null}
+      {selectedDay ? (
+        <HistoricalTodayView
+          day={selectedDay}
+          onReturnToToday={() => setSelectedDate(null)}
+        />
+      ) : null}
+    </div>
+  );
+}

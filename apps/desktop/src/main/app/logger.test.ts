@@ -12,12 +12,7 @@ function createLoggerHarness() {
   const writeStderr = vi
     .spyOn(process.stderr, "write")
     .mockImplementation(() => true);
-  const logger = createDesktopLogger({
-    app: {
-      getPath: () => logsDirectoryPath,
-    },
-    clock: () => new Date("2026-03-31T12:00:00.000Z"),
-  });
+  const logger = createDesktopLogger({ getPath: () => logsDirectoryPath });
 
   return {
     logger,
@@ -58,7 +53,7 @@ describe("createDesktopLogger()", () => {
         ],
         level: "error",
         message: "Failed to warm app runtime.",
-        timestamp: "2026-03-31T12:00:00.000Z",
+        timestamp: expect.any(String),
       },
     ]);
 

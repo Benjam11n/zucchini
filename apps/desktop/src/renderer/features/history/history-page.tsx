@@ -1,271 +1,114 @@
-/**
- * History tab page.
- *
- * Shows the selected year timeline and weekly review in a compact layout that
- * pairs with the shell right sidebar.
- */
-import { LazyMotion, domAnimation, m } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { HistoryContributionGraph } from "@/renderer/features/history/components/history-contribution-graph/history-contribution-graph";
-import { HistoryMobileSummaryDialog } from "@/renderer/features/history/components/history-mobile-summary-dialog/history-mobile-summary-dialog";
+import { ContributionGraph } from "@/renderer/features/history/components/contribution-graph/contribution-graph";
 import { HistoryPageHeader } from "@/renderer/features/history/components/history-page-header/history-page-header";
+import { HistorySidebar } from "@/renderer/features/history/components/history-sidebar/history-sidebar";
 import { HistoryTimelineContent } from "@/renderer/features/history/components/history-timeline-content/history-timeline-content";
-import type {
-  HistoryViewMode,
-  HistoryPageActions,
-  HistoryPageViewModel,
-} from "@/renderer/features/history/history.types";
-import { useHistoryViewState } from "@/renderer/features/history/hooks/use-history-view-state";
+import {
+  loadHistoryYear,
+  loadHistoryYears,
+  useHistoryStore,
+} from "@/renderer/features/history/state/history-store";
+import type { HistoryMode } from "@/renderer/features/history/state/history-store";
+import { useHistoryMonth } from "@/renderer/features/history/state/use-history-month";
 import { WeeklyReviewSection } from "@/renderer/features/weekly-review/components/weekly-review-section/weekly-review-section";
 import {
-  staggerContainerVariants,
-  staggerItemVariants,
-} from "@/renderer/shared/animation/motion";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/renderer/shared/components/ui/dialog";
 import { Tabs, TabsContent } from "@/renderer/shared/components/ui/tabs";
 import { useMediaQuery } from "@/renderer/shared/hooks/use-media-query";
-import { formatDate } from "@/shared/domain/date-format";
-import {
-  getDateKeyMonth,
-  getMonthOffset,
-  getMonthRange,
-  getYearRange,
-  parseDateKey,
-} from "@/shared/domain/date-key";
 
-interface HistoryPageProps {
-  actions: HistoryPageActions;
-  viewModel: HistoryPageViewModel;
-}
-
-export function HistoryPage({
-  actions,
-  viewModel: pageViewModel,
-}: HistoryPageProps) {
-  const {
-    contributionHistory,
-    history,
-    historyYears,
-    historyLoadError,
-    historyMode: controlledHistoryMode,
-    onHistoryModeChange,
-    todayDate,
-    selectedHistoryYear,
-    selectedWeeklyReview,
-    weeklyReviewError,
-    weeklyReviewOverview,
-    weeklyReviewPhase,
-    viewModel,
-  } = pageViewModel;
-  const { loadYears, selectMonth } = actions.history;
-  const { loadOverview, select: selectWeeklyReview } = actions.weeklyReview;
-  const [localHistoryMode, setLocalHistoryMode] =
-    useState<HistoryViewMode>("timeline");
-  const historyMode = controlledHistoryMode ?? localHistoryMode;
-  const [isMobileSummaryOpen, setIsMobileSummaryOpen] = useState(false);
-  const localViewModel = useHistoryViewState({
-    history,
-    historyYears,
-    selectedHistoryYear,
-    todayDate,
-  });
-  const {
-    availableYears,
-    filteredHistory,
-    monthStats,
-    selectDateKey,
-    selectedDay: selectedSummaryDay,
-    setViewState,
-    trendPoints,
-    viewState,
-  } = viewModel ?? localViewModel;
-  const isNarrowHistoryLayout = useMediaQuery("(max-width: 1023px)");
-  const visibleMonth =
-    viewState.visibleMonth ?? parseDateKey(`${viewState.selectedYear}-01-01`);
+export function HistoryPage({ todayDate }: { todayDate: string }) {
+  const { error, historyByYear, historyYears, mode } = useHistoryStore();
+  const { days, month, selectedDay } = useHistoryMonth();
+  const isNarrow = useMediaQuery("(max-width: 1023px)");
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+  const year = Number(month.slice(0, 4));
 
   useEffect(() => {
-    loadYears();
-  }, [loadYears]);
+    void loadHistoryYears();
+  }, [todayDate]);
 
-  const visibleMonthRange = useMemo(
-    () => getMonthRange(visibleMonth),
-    [visibleMonth]
-  );
-  const visibleMonthHistory = useMemo(
-    () =>
-      filteredHistory.filter(
-        (day) =>
-          day.date >= visibleMonthRange.startDate &&
-          day.date <= visibleMonthRange.endDate
-      ),
-    [filteredHistory, visibleMonthRange]
-  );
-  const visibleMonthDays = useMemo(
-    () =>
-      visibleMonthHistory.toSorted((left, right) =>
-        right.date.localeCompare(left.date)
-      ),
-    [visibleMonthHistory]
-  );
-  const yearRange = useMemo(
-    () => getYearRange(viewState.selectedYear),
-    [viewState.selectedYear]
-  );
-  const visibleMonthLabel = formatDate(visibleMonth, "monthYear");
-  const canShowPreviousMonth =
-    visibleMonth.getMonth() > 0 ||
-    availableYears.includes(visibleMonth.getFullYear() - 1);
-  const canShowNextMonth =
-    visibleMonth.getMonth() < 11 ||
-    availableYears.includes(visibleMonth.getFullYear() + 1);
-  const selectHistoryDate = (dateKey: string) => {
-    if (filteredHistory.some((day) => day.date === dateKey)) {
-      selectDateKey(dateKey);
-      if (isNarrowHistoryLayout) {
-        setIsMobileSummaryOpen(true);
-      }
-      return;
-    }
+  useEffect(() => {
+    void loadHistoryYear(year);
+  }, [todayDate, year]);
 
-    const nextMonth = parseDateKey(dateKey);
-    setViewState((current) => ({
-      ...current,
-      selectedDateKey: dateKey,
-      selectedYear: nextMonth.getFullYear(),
-      visibleMonth: nextMonth,
-    }));
-    selectMonth(nextMonth.getFullYear(), nextMonth.getMonth() + 1);
-    if (isNarrowHistoryLayout) {
-      setIsMobileSummaryOpen(true);
-    }
+  const selectDate = (selection: string) => {
+    useHistoryStore.setState({ selection });
+    setIsSummaryOpen(true);
   };
-  const showMonth = (offset: number) => {
-    const nextMonth = getMonthOffset(visibleMonth, offset);
-    const nextYear = nextMonth.getFullYear();
-    const nextMonthRange = getMonthRange(nextMonth);
-    const nextMonthDate =
-      history.find(
-        (day) =>
-          day.date >= nextMonthRange.startDate &&
-          day.date <= nextMonthRange.endDate
-      )?.date ?? null;
-
-    setViewState((current) => ({
-      ...current,
-      selectedDateKey: nextMonthDate,
-      selectedYear: nextYear,
-      visibleMonth: nextMonth,
-    }));
-
-    selectMonth(nextYear, nextMonth.getMonth() + 1);
-  };
-  const selectHistoryYear = (year: number) => {
-    const fallbackDate =
-      history.find((day) => day.date.startsWith(`${year}-`))?.date ?? null;
-
-    setViewState({
-      selectedDateKey: fallbackDate,
-      selectedYear: year,
-      visibleMonth: fallbackDate ? parseDateKey(fallbackDate) : undefined,
-    });
-    selectMonth(
-      year,
-      fallbackDate ? getDateKeyMonth(fallbackDate) : visibleMonth.getMonth() + 1
-    );
-  };
-  const isMobileSummaryDialogOpen =
-    isNarrowHistoryLayout &&
-    historyMode === "timeline" &&
-    isMobileSummaryOpen &&
-    selectedSummaryDay !== null;
 
   return (
-    <LazyMotion features={domAnimation}>
+    <>
       <Tabs
         className="w-full"
-        onValueChange={(value) => {
-          const nextMode = value as HistoryViewMode;
-          setLocalHistoryMode(nextMode);
-          onHistoryModeChange?.(nextMode);
-
-          if (nextMode !== "timeline") {
-            setIsMobileSummaryOpen(false);
-          }
-
-          if (nextMode === "review") {
-            loadOverview();
-          }
-        }}
-        value={historyMode}
+        onValueChange={(value) =>
+          useHistoryStore.setState({ mode: value as HistoryMode })
+        }
+        value={mode}
       >
-        <m.div
-          animate="animate"
-          className="grid gap-6"
-          initial="initial"
-          variants={staggerContainerVariants}
-        >
-          <m.section className="grid gap-5" variants={staggerItemVariants}>
+        <div className="grid gap-6">
+          <section className="grid gap-5">
             <HistoryPageHeader
-              availableYears={availableYears}
-              canShowNextMonth={canShowNextMonth}
-              canShowPreviousMonth={canShowPreviousMonth}
-              historyMode={historyMode}
-              selectedYear={viewState.selectedYear}
-              visibleMonth={visibleMonth}
-              onSelectYear={selectHistoryYear}
-              onShowMonth={showMonth}
+              isTimeline={mode === "timeline"}
+              month={month}
+              onSelectMonth={(selection) =>
+                useHistoryStore.setState({ selection })
+              }
+              years={historyYears}
             />
 
-            {historyLoadError ? (
+            {error ? (
               <div className="rounded-md border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive">
-                {historyLoadError.message}
+                {error}
               </div>
             ) : null}
-            {historyMode === "timeline" ? (
-              <HistoryContributionGraph
-                contributionHistory={contributionHistory}
-                fallbackHistory={filteredHistory}
-                rangeEnd={yearRange.endDate}
-                rangeStart={yearRange.startDate}
-                selectedDateKey={viewState.selectedDateKey}
+            {mode === "timeline" ? (
+              <ContributionGraph
+                history={historyByYear[year] ?? []}
+                onSelectDate={selectDate}
+                selectedDate={selectedDay?.date}
                 todayDate={todayDate}
-                onSelectDate={selectHistoryDate}
+                year={year}
               />
             ) : null}
-          </m.section>
+          </section>
 
-          <TabsContent value={"timeline" satisfies HistoryViewMode}>
+          <TabsContent value="timeline">
             <HistoryTimelineContent
-              selectedDateKey={viewState.selectedDateKey}
-              selectHistoryDate={selectHistoryDate}
+              days={days}
+              month={month}
+              onSelectDate={selectDate}
+              selectedDate={selectedDay?.date}
               todayDate={todayDate}
-              visibleMonthDays={visibleMonthDays}
-              visibleMonthLabel={visibleMonthLabel}
             />
           </TabsContent>
 
-          <TabsContent value={"review" satisfies HistoryViewMode}>
-            <m.section variants={staggerItemVariants}>
-              <WeeklyReviewSection
-                onSelectWeeklyReview={selectWeeklyReview}
-                selectedWeeklyReview={selectedWeeklyReview}
-                weeklyReviewError={weeklyReviewError}
-                weeklyReviewOverview={weeklyReviewOverview}
-                weeklyReviewPhase={weeklyReviewPhase}
-              />
-            </m.section>
+          <TabsContent value="review">
+            <WeeklyReviewSection />
           </TabsContent>
-        </m.div>
+        </div>
       </Tabs>
-      <HistoryMobileSummaryDialog
-        monthStats={monthStats}
-        monthLabel={visibleMonthLabel}
-        open={isMobileSummaryDialogOpen}
-        selectedDay={selectedSummaryDay}
-        todayDate={todayDate}
-        trendPoints={trendPoints}
-        onOpenChange={setIsMobileSummaryOpen}
-      />
-    </LazyMotion>
+      <Dialog
+        onOpenChange={setIsSummaryOpen}
+        open={isNarrow && mode === "timeline" && isSummaryOpen}
+      >
+        <DialogContent className="max-h-[88vh] w-[min(92vw,24rem)] overflow-y-auto">
+          <DialogHeader className="sr-only">
+            <DialogTitle>History day summary</DialogTitle>
+            <DialogDescription>
+              Selected day metrics and month trend.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="p-5">
+            <HistorySidebar todayDate={todayDate} />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

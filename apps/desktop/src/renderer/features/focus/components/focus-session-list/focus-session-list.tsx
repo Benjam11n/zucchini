@@ -1,97 +1,105 @@
-import { VisuallyHidden } from "radix-ui";
-
-import type {
-  PersistedFocusTimerState,
-  FocusSessionsPhase,
-} from "@/renderer/features/focus/focus.types";
-import { getFocusMinutesLabel } from "@/renderer/features/focus/lib/focus-session-format";
-import { buildFocusHistorySessions } from "@/renderer/features/focus/lib/focus-session-groups";
-import { getFocusTodaySummary } from "@/renderer/features/focus/lib/focus-session-summary";
+import { FocusRunCard } from "@/renderer/features/focus/components/focus-run-card/focus-run-card";
+import { buildFocusRuns } from "@/renderer/features/focus/lib/focus-session-groups";
+import {
+  loadFocusSessions,
+  useFocusStore,
+} from "@/renderer/features/focus/state/focus-store";
 import { Button } from "@/renderer/shared/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/renderer/shared/components/ui/card";
 import { Spinner } from "@/renderer/shared/components/ui/spinner";
+import { toFocusMinutes } from "@/shared/domain/focus-session";
 import type { FocusSession } from "@/shared/domain/focus-session";
 
-import { FocusRunList } from "../focus-run-list/focus-run-list";
+function TodaySummary({ sessions }: { sessions: FocusSession[] }) {
+  const completedCount = sessions.filter(
+    ({ entryKind }) => entryKind === "completed"
+  ).length;
+  const minutes = toFocusMinutes(
+    sessions.reduce((total, { durationSeconds }) => total + durationSeconds, 0)
+  );
 
-interface FocusSessionListProps {
-  phase: FocusSessionsPhase;
-  sessions: FocusSession[];
-  sessionsLoadError: Error | null;
-  timerState: PersistedFocusTimerState;
-  todayDate: string;
-  onRetryLoad: () => Promise<void>;
+  return (
+    <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
+      <span>
+        {completedCount} completed loop{completedCount === 1 ? "" : "s"} today
+      </span>
+      <span>
+        {minutes} focused minute{minutes === 1 ? "" : "s"}
+      </span>
+    </div>
+  );
 }
 
-export function FocusSessionList({
-  phase,
-  sessions,
-  sessionsLoadError,
-  timerState,
-  todayDate,
-  onRetryLoad,
-}: FocusSessionListProps) {
-  const todaySummary = getFocusTodaySummary(sessions, todayDate);
-  const historySessions = buildFocusHistorySessions(sessions, timerState);
+function FocusRuns({ sessions }: { sessions: FocusSession[] }) {
+  const timerState = useFocusStore((store) => store.timerState);
+
+  if (sessions.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border py-10 text-center">
+        <p className="text-sm text-muted-foreground">
+          No completed focus sessions yet.
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground/60">
+          Start a timer above to begin your first session.
+        </p>
+      </div>
+    );
+  }
+
+  return buildFocusRuns(sessions, timerState).map((run) => (
+    <FocusRunCard key={run.id} run={run} />
+  ));
+}
+
+function SessionsPlaceholder({ error }: { error: string | null }) {
+  if (error) {
+    return (
+      <div className="space-y-3 rounded-xl border border-destructive/25 bg-destructive/8 p-4">
+        <p className="text-sm text-destructive">{error}</p>
+        <Button
+          onClick={() => void loadFocusSessions()}
+          size="sm"
+          variant="outline"
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-3 text-sm text-muted-foreground">
+      <Spinner className="size-4 text-primary/70" />
+      Loading recent focus sessions…
+    </div>
+  );
+}
+
+export function FocusSessionList({ todayDate }: { todayDate: string }) {
+  const sessions = useFocusStore((store) => store.sessions);
+  const error = useFocusStore((store) => store.sessionsError);
 
   return (
     <Card>
       <CardHeader className="gap-3">
-        <div className="space-y-1">
-          <VisuallyHidden.Root>
-            <CardDescription>Recent focus</CardDescription>
-          </VisuallyHidden.Root>
-          <CardTitle>Recent focus sessions</CardTitle>
-        </div>
-
-        <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
-          <span>
-            {todaySummary.completedCount} completed loop
-            {todaySummary.completedCount === 1 ? "" : "s"} today
-          </span>
-          <span>{getFocusMinutesLabel(todaySummary.totalMinutes)}</span>
-        </div>
+        <CardTitle>Recent focus sessions</CardTitle>
+        <TodaySummary
+          sessions={(sessions ?? []).filter(
+            ({ completedDate }) => completedDate === todayDate
+          )}
+        />
       </CardHeader>
-
-      <CardContent className="space-y-4">
-        {phase === "loading" && sessions.length === 0 ? (
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <Spinner className="size-4 text-primary/70" />
-            Loading recent focus sessions…
-          </div>
-        ) : null}
-
-        {sessionsLoadError && sessions.length === 0 ? (
-          <div className="space-y-3 rounded-xl border border-destructive/25 bg-destructive/8 p-4">
-            <p className="text-sm text-destructive">
-              {sessionsLoadError.message}
-            </p>
-            <Button onClick={onRetryLoad} size="sm" variant="outline">
-              Retry
-            </Button>
-          </div>
-        ) : null}
-
-        {phase !== "loading" && !sessionsLoadError && sessions.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border py-10 text-center">
-            <p className="text-sm text-muted-foreground">
-              No completed focus sessions yet.
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground/60">
-              Start a timer above to begin your first session.
-            </p>
-          </div>
-        ) : null}
-
-        {sessions.length > 0 && historySessions.length > 0 ? (
-          <FocusRunList sessions={historySessions} />
-        ) : null}
+      <CardContent className="space-y-3">
+        {sessions ? (
+          <FocusRuns sessions={sessions} />
+        ) : (
+          <SessionsPlaceholder error={error} />
+        )}
       </CardContent>
     </Card>
   );

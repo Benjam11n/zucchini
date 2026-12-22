@@ -1,88 +1,34 @@
-import type { PersistedFocusTimerState } from "@/renderer/features/focus/focus.types";
-import { formatTimerLabel } from "@/renderer/features/focus/lib/focus-timer-state";
-import { MS_PER_MINUTE } from "@/renderer/shared/lib/time";
+import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 
-interface FocusTimerPhaseBadge {
-  label: string;
-  variant: "default" | "destructive" | "secondary";
+export function isFinalMinute({
+  remainingMs,
+  status,
+}: PersistedFocusTimerState): boolean {
+  return status === "running" && remainingMs <= 60_000;
 }
 
-export function getFocusTimerPhaseBadge(
-  timerState: PersistedFocusTimerState,
-  isBreak: boolean,
-  isBreakFinalMinute: boolean
-): FocusTimerPhaseBadge {
-  if (isBreakFinalMinute) {
-    return {
-      label: "1 min left",
-      variant: "destructive",
-    };
+export function getFocusTimerPhaseBadge(timerState: PersistedFocusTimerState): {
+  label: string;
+  variant: "default" | "destructive" | "secondary";
+} {
+  if (timerState.phase === "focus") {
+    return { label: "Focus", variant: "default" };
   }
-
-  if (timerState.breakVariant === "long") {
-    return {
-      label: "Long break",
-      variant: "secondary",
-    };
+  if (isFinalMinute(timerState)) {
+    return { label: "1 min left", variant: "destructive" };
   }
-
-  if (isBreak) {
-    return {
-      label: "Short break",
-      variant: "secondary",
-    };
-  }
-
   return {
-    label: "Focus",
-    variant: "default",
+    label: timerState.breakVariant === "long" ? "Long break" : "Short break",
+    variant: "secondary",
   };
 }
 
 export function getNextBreakVariant(
-  timerState: PersistedFocusTimerState,
+  { breakVariant, completedFocusCycles }: PersistedFocusTimerState,
   focusCyclesBeforeLongBreak: number
 ): "long" | "short" {
-  if (timerState.phase === "break" && timerState.breakVariant === "long") {
-    return "long";
-  }
-
-  return timerState.completedFocusCycles + 1 >= focusCyclesBeforeLongBreak
+  return breakVariant === "long" ||
+    completedFocusCycles + 1 >= focusCyclesBeforeLongBreak
     ? "long"
     : "short";
-}
-
-export function getCycleChipLabel(focusCyclesBeforeLongBreak: number): string {
-  return focusCyclesBeforeLongBreak === 1
-    ? "1 session"
-    : `${focusCyclesBeforeLongBreak} sessions`;
-}
-
-export function getSkipBreakLabel(
-  timerState: PersistedFocusTimerState
-): string {
-  return timerState.breakVariant === "long"
-    ? "Skip long break"
-    : "Skip short break";
-}
-
-export function getFocusTimerDisplay(timerState: PersistedFocusTimerState) {
-  const isBreak = timerState.phase === "break";
-  const isIdle = timerState.status === "idle";
-  const isPaused = timerState.status === "paused";
-  const isRunning = timerState.status === "running";
-  const isLastMinute = isRunning && timerState.remainingMs <= MS_PER_MINUTE;
-  const isBreakFinalMinute =
-    isBreak && isRunning && timerState.remainingMs <= MS_PER_MINUTE;
-
-  return {
-    displayParts: formatTimerLabel(timerState.remainingMs).split(":"),
-    isBreak,
-    isBreakFinalMinute,
-    isIdle,
-    isLastMinute,
-    isPaused,
-    isRunning,
-    timerDisplayColorClass: isLastMinute ? "text-amber-300" : "text-foreground",
-  };
 }

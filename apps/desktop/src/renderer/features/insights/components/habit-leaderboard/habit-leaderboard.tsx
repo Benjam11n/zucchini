@@ -17,12 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/renderer/shared/components/ui/table";
-import { TextWithTooltip } from "@/renderer/shared/components/ui/text-with-tooltip";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/renderer/shared/components/ui/tooltip";
+import { Tooltip } from "@/renderer/shared/components/ui/tooltip";
 import type { InsightsHabitLeaderboardItem } from "@/shared/domain/insights";
 
 interface HabitLeaderboardProps {
@@ -75,11 +70,10 @@ export function HabitLeaderboard({
                   </TableCell>
                   <TableCell className="min-w-0 p-4 font-medium text-foreground">
                     <div className="flex min-w-0 items-center gap-2">
-                      <HabitCategoryMarker
-                        category={habit.category}
-                        variant="dot"
-                      />
-                      <TextWithTooltip content={habit.name} />
+                      <HabitCategoryMarker category={habit.category} />
+                      <span className="truncate" title={habit.name}>
+                        {habit.name}
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell className="px-2 py-4">
@@ -93,20 +87,21 @@ export function HabitLeaderboard({
                     </div>
                   </TableCell>
                   <TableCell className="hidden px-0 py-4 pl-3 text-primary sm:table-cell">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          aria-label={`${habit.name} recent trend: ${habit.trend.join("%, ")}%`}
-                          className="w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          type="button"
-                        >
-                          <Sparkline className="h-8" points={habit.trend} />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-72 leading-relaxed">
-                        Overall: {habit.completedCount}/{habit.totalCount}{" "}
-                        completed. Recent trend: {habit.trend.join("%, ")}%
-                      </TooltipContent>
+                    <Tooltip
+                      content={
+                        <>
+                          Overall: {habit.completedCount}/{habit.totalCount}{" "}
+                          completed. Recent trend: {habit.trend.join("%, ")}%
+                        </>
+                      }
+                    >
+                      <button
+                        aria-label={`${habit.name} recent trend: ${habit.trend.join("%, ")}%`}
+                        className="w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        type="button"
+                      >
+                        <Sparkline className="h-8" points={habit.trend} />
+                      </button>
                     </Tooltip>
                   </TableCell>
                 </TableRow>

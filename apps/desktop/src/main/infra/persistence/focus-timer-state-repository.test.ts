@@ -1,64 +1,22 @@
 import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 
-import { SqliteFocusTimerStateRepository } from "./focus-timer-state-repository";
+import { SqliteAppRepository } from "./sqlite-app-repository";
 
-function createFakeClient(initialRow?: Record<string, unknown>) {
-  let row = initialRow;
-
-  return {
-    getDrizzle() {
-      return {
-        insert() {
-          return {
-            values(value: Record<string, unknown>) {
-              return {
-                onConflictDoUpdate({ set }: { set: Record<string, unknown> }) {
-                  return {
-                    run() {
-                      row = row ? { ...row, ...set } : { ...value };
-                    },
-                  };
-                },
-              };
-            },
-          };
-        },
-        select() {
-          return {
-            from() {
-              return {
-                where() {
-                  return {
-                    get() {
-                      return row;
-                    },
-                  };
-                },
-              };
-            },
-          };
-        },
-      };
-    },
-    run<T>(_label: string, execute: () => T): T {
-      return execute();
-    },
-  };
+function createRepository() {
+  const app = new SqliteAppRepository({ databasePath: ":memory:" });
+  app.initializeSchema();
+  return app.focusTimerState;
 }
 
 describe("SqliteFocusTimerStateRepository", () => {
   it("returns null when no timer state row exists", () => {
-    const repository = new SqliteFocusTimerStateRepository(
-      createFakeClient() as never
-    );
+    const repository = createRepository();
 
     expect(repository.getState()).toBeNull();
   });
 
   it("round-trips focus timer state through the repository", () => {
-    const repository = new SqliteFocusTimerStateRepository(
-      createFakeClient() as never
-    );
+    const repository = createRepository();
     const state: PersistedFocusTimerState = {
       breakVariant: "long",
       completedFocusCycles: 2,

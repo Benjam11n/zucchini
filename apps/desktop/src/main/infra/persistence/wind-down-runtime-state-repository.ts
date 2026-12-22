@@ -1,11 +1,7 @@
-import { eq } from "drizzle-orm";
-
 import { windDownRuntimeState } from "@/main/infra/db/schema";
 import type { SqliteDatabaseClient } from "@/main/infra/db/sqlite-client";
 import type { WindDownRuntimeState } from "@/shared/domain/wind-down-runtime-state";
 import { DEFAULT_WIND_DOWN_RUNTIME_STATE } from "@/shared/domain/wind-down-runtime-state";
-
-const WIND_DOWN_RUNTIME_STATE_ID = 1;
 
 export class SqliteWindDownRuntimeStateRepository {
   private readonly client: SqliteDatabaseClient;
@@ -15,40 +11,18 @@ export class SqliteWindDownRuntimeStateRepository {
   }
 
   getState(): WindDownRuntimeState {
-    return this.client.run("getWindDownRuntimeState", () => {
-      const row = this.client
-        .getDrizzle()
-        .select()
-        .from(windDownRuntimeState)
-        .where(eq(windDownRuntimeState.id, WIND_DOWN_RUNTIME_STATE_ID))
-        .get();
-
-      if (!row) {
-        return { ...DEFAULT_WIND_DOWN_RUNTIME_STATE };
-      }
-
-      return {
-        lastReminderSentAt: row.lastReminderSentAt,
-      };
-    });
+    return (
+      this.client.db.select().from(windDownRuntimeState).get() ??
+      DEFAULT_WIND_DOWN_RUNTIME_STATE
+    );
   }
 
   saveState(state: WindDownRuntimeState): void {
-    this.client.run("saveWindDownRuntimeState", () => {
-      this.client
-        .getDrizzle()
-        .insert(windDownRuntimeState)
-        .values({
-          id: WIND_DOWN_RUNTIME_STATE_ID,
-          lastReminderSentAt: state.lastReminderSentAt,
-        })
-        .onConflictDoUpdate({
-          set: {
-            lastReminderSentAt: state.lastReminderSentAt,
-          },
-          target: windDownRuntimeState.id,
-        })
-        .run();
-    });
+    const row = { ...state, id: 1 };
+    this.client.db
+      .insert(windDownRuntimeState)
+      .values(row)
+      .onConflictDoUpdate({ set: row, target: windDownRuntimeState.id })
+      .run();
   }
 }

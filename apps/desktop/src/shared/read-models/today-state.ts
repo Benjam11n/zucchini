@@ -10,14 +10,14 @@ import type { WindDownState } from "@/shared/domain/wind-down";
 
 export interface TodayState {
   date: string;
-  categoryStreaks?: Record<HabitCategory, CategoryStreak>;
+  categoryStreaks: Record<HabitCategory, CategoryStreak>;
   dayStatus: DayStatusKind | null;
   focusMinutes: number;
-  focusQuotaGoals?: FocusQuotaGoalWithStatus[];
-  habitCarryovers?: HabitCarryover[];
+  focusQuotaGoals: FocusQuotaGoalWithStatus[];
+  habitCarryovers: HabitCarryover[];
   habits: HabitWithStatus[];
-  habitStreaks?: Record<number, HabitStreak>;
+  habitStreaks: Record<number, HabitStreak>;
   streak: StreakState;
   settings: AppSettings;
-  windDown?: WindDownState;
+  windDown: WindDownState;
 }

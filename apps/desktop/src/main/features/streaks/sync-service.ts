@@ -1,619 +1,291 @@
-import type { PersistedCategoryStreakState } from "@/shared/domain/category-streak";
-/**
- * Rolling streak synchronization service.
- *
- * Catches up streak evaluation from the last persisted checkpoint to
- * yesterday. For each unprocessed day, it settles the streak outcome
- * (complete, missed, or freeze) and writes a daily summary row.
- * This runs on every read path so the streak is always current.
- */
+import type { SqliteAppRepository } from "@/main/infra/persistence/sqlite-app-repository";
 import type { Clock } from "@/shared/domain/clock";
+import { addDays } from "@/shared/domain/date-key";
 import type { DayStatusKind } from "@/shared/domain/day-status";
 import { HABIT_CATEGORY_SLOTS, isDailyHabit } from "@/shared/domain/habit";
-import type {
-  Habit,
-  HabitCategory,
-  HabitWithStatus,
-} from "@/shared/domain/habit";
-import type { HabitPeriodStatusSnapshot } from "@/shared/domain/habit-period-status-snapshot";
-import type { PersistedHabitStreakState } from "@/shared/domain/habit-streak";
 import type { StreakState } from "@/shared/domain/streak";
 import { settleClosedDay } from "@/shared/domain/streak-engine";
 
-interface StreakSyncRepository {
-  habits: {
-    getHabits(): Habit[];
-  };
-  history: {
-    clearDayStatus(date: string): void;
-    createHabitCarryovers(
-      sourceDate: string,
-      targetDate: string,
-      createdAt: string
-    ): void;
-    ensureStatusRowsForDate(date: string): void;
-    getDailySummariesInRange(
-      start: string,
-      end: string
-    ): {
-      dayStatus: DayStatusKind | null;
-      freezeUsed: boolean;
-    }[];
-    getDayStatus(date: string): { kind: DayStatusKind } | null;
-    getExistingCompletedAt(date: string): string | null;
-    getFirstTrackedDate(): string | null;
-    getHabitCarryoversForDate(date: string): {
-      category: HabitCategory;
-      completed: boolean;
-      id: number;
-    }[];
-    getHabitsWithStatus(date: string): HabitWithStatus[];
-    getHistoricalHabitPeriodStatusesOverlappingRange(
-      start: string,
-      end: string
-    ): HabitPeriodStatusSnapshot[];
-    saveDailySummary(summary: {
-      allCompleted: boolean;
-      completedAt: string | null;
-      date: string;
-      dayStatus: DayStatusKind | null;
-      freezeUsed: boolean;
-      streakCountAfterDay: number;
-    }): void;
-    setDayStatus(date: string, kind: DayStatusKind, createdAt: string): void;
-  };
-  streaks: {
-    getPersistedCategoryStreakStates(): PersistedCategoryStreakState[];
-    getPersistedHabitStreakStates(
-      habitIds: readonly number[]
-    ): PersistedHabitStreakState[];
-    getPersistedStreakState(): StreakState;
-    savePersistedCategoryStreakStates(
-      states: readonly PersistedCategoryStreakState[]
-    ): void;
-    savePersistedHabitStreakStates(
-      states: readonly PersistedHabitStreakState[]
-    ): void;
-    savePersistedStreakState(state: StreakState): void;
-  };
-}
-
-const AUTO_RESCHEDULED_TIME = "T23:59:59.000";
-
-interface StreakCounterState {
+interface StreakCounter {
   bestStreak: number;
   currentStreak: number;
   lastEvaluatedDate: string | null;
 }
 
-function createEmptyHabitStreakState(
-  habitId: number
-): PersistedHabitStreakState {
-  return {
-    bestStreak: 0,
-    currentStreak: 0,
-    habitId,
-    lastEvaluatedDate: null,
-  };
+type DayOutcome = "complete" | "missed" | "neutral";
+
+const EMPTY_STREAK: StreakCounter = {
+  bestStreak: 0,
+  currentStreak: 0,
+  lastEvaluatedDate: null,
+};
+
+function getNextDate(
+  { lastEvaluatedDate }: StreakCounter,
+  firstTrackedDate: string
+): string {
+  return lastEvaluatedDate ? addDays(lastEvaluatedDate, 1) : firstTrackedDate;
 }
 
-function createEmptyCategoryStreakState(
-  category: HabitCategory
-): PersistedCategoryStreakState {
-  return {
-    bestStreak: 0,
-    category,
-    currentStreak: 0,
-    lastEvaluatedDate: null,
-  };
-}
-
-function getFirstUnevaluatedDate(
-  dates: string[],
-  clock: Clock,
-  yesterday: string
-): string | null {
-  const [firstUnevaluatedDate] = dates
-    .filter((date) => clock.compareDateKeys(date, yesterday) <= 0)
-    .toSorted((left, right) => left.localeCompare(right));
-
-  return firstUnevaluatedDate ?? null;
-}
-
-function getClosedDayStreakInputs(
-  repository: StreakSyncRepository,
-  cursor: string
-): {
-  dayStatus: DayStatusKind | null;
-  freezeUsed: boolean;
-  hasIncompleteCarryover: boolean;
-} {
-  repository.history.ensureStatusRowsForDate(cursor);
-  const dayStatus = repository.history.getDayStatus(cursor)?.kind ?? null;
-  const [summary] = repository.history.getDailySummariesInRange(cursor, cursor);
-
-  return {
-    dayStatus: summary ? summary.dayStatus : dayStatus,
-    freezeUsed: summary?.freezeUsed ?? false,
-    hasIncompleteCarryover: repository.history
-      .getHabitCarryoversForDate(cursor)
-      .some((carryover) => !carryover.completed),
-  };
-}
-
-function applyClosedDayCarryoverPolicy({
-  clock,
-  cursor,
-  dailyHabits,
-  repository,
-}: {
-  clock: Clock;
-  cursor: string;
-  dailyHabits: HabitWithStatus[];
-  repository: StreakSyncRepository;
-}): DayStatusKind | null {
-  const currentDayStatus =
-    repository.history.getDayStatus(cursor)?.kind ?? null;
-  if (currentDayStatus === "rest" || currentDayStatus === "sick") {
-    return currentDayStatus;
+function advanceStreak<TState extends StreakCounter>(
+  state: TState,
+  date: string,
+  outcome: DayOutcome
+): TState {
+  if (outcome === "neutral") {
+    return { ...state, lastEvaluatedDate: date };
   }
 
-  const incomingCarryovers =
-    repository.history.getHabitCarryoversForDate(cursor);
-  const hasIncompleteIncomingCarryover = incomingCarryovers.some(
-    (carryover) => !carryover.completed
-  );
-  const hasUnfinishedDailyHabit = dailyHabits.some((habit) => !habit.completed);
-  if (!hasUnfinishedDailyHabit) {
-    if (currentDayStatus === "rescheduled") {
-      repository.history.clearDayStatus(cursor);
-    }
-    return null;
-  }
-
-  repository.history.createHabitCarryovers(
-    cursor,
-    clock.addDays(cursor, 1),
-    `${cursor}${AUTO_RESCHEDULED_TIME}`
-  );
-
-  if (hasIncompleteIncomingCarryover) {
-    if (currentDayStatus === "rescheduled") {
-      repository.history.clearDayStatus(cursor);
-    }
-    return null;
-  }
-
-  repository.history.setDayStatus(
-    cursor,
-    "rescheduled",
-    `${cursor}${AUTO_RESCHEDULED_TIME}`
-  );
-  return "rescheduled";
-}
-
-function getNextStreakCounterState<TState extends StreakCounterState>({
-  cursor,
-  isComplete,
-  isNeutral,
-  state,
-}: {
-  cursor: string;
-  isComplete: boolean;
-  isNeutral: boolean;
-  state: TState;
-}): TState {
-  if (isNeutral) {
-    return {
-      ...state,
-      lastEvaluatedDate: cursor,
-    };
-  }
-
-  if (!isComplete) {
-    return {
-      ...state,
-      currentStreak: 0,
-      lastEvaluatedDate: cursor,
-    };
-  }
-
-  const currentStreak = state.currentStreak + 1;
-
+  const currentStreak = outcome === "complete" ? state.currentStreak + 1 : 0;
   return {
     ...state,
     bestStreak: Math.max(state.bestStreak, currentStreak),
     currentStreak,
-    lastEvaluatedDate: cursor,
+    lastEvaluatedDate: date,
   };
 }
 
-function getNextHabitStreakState({
-  cursor,
-  dayStatus,
-  freezeUsed,
-  hasIncompleteHabitCarryover,
-  habit,
-  state,
-}: {
-  cursor: string;
-  dayStatus: DayStatusKind | null;
-  freezeUsed: boolean;
-  hasIncompleteHabitCarryover: boolean;
-  habit: HabitWithStatus | null;
-  state: PersistedHabitStreakState;
-}): PersistedHabitStreakState {
-  const hasBlockingCarryover =
-    hasIncompleteHabitCarryover && state.currentStreak > 0;
+/** Advances each streak through its unevaluated days, up to yesterday. */
+function catchUpStreaks<TState extends StreakCounter>(
+  states: TState[],
+  firstTrackedDate: string,
+  yesterday: string,
+  readDay: (date: string) => (state: TState) => DayOutcome
+): TState[] {
+  let current = states;
+  let [date] = states
+    .map((state) => getNextDate(state, firstTrackedDate))
+    .toSorted();
 
-  return getNextStreakCounterState({
-    cursor,
-    isComplete: Boolean(habit?.completed) && !hasBlockingCarryover,
-    isNeutral: Boolean(dayStatus || freezeUsed || !habit),
-    state,
-  });
-}
-
-function getHabitStreakStatesForDay({
-  clock,
-  cursor,
-  dailyHabits,
-  dayStatus,
-  firstTrackedDate,
-  freezeUsed,
-  habitById,
-  habitIdsWithIncompleteCarryovers,
-  stateByHabitId,
-}: {
-  clock: Clock;
-  cursor: string;
-  dailyHabits: Habit[];
-  dayStatus: DayStatusKind | null;
-  firstTrackedDate: string;
-  freezeUsed: boolean;
-  habitById: Map<number, HabitWithStatus>;
-  habitIdsWithIncompleteCarryovers: Set<number>;
-  stateByHabitId: Map<number, PersistedHabitStreakState>;
-}): Map<number, PersistedHabitStreakState> {
-  const nextStates = new Map(stateByHabitId);
-  for (const habit of dailyHabits) {
-    const currentState =
-      stateByHabitId.get(habit.id) ?? createEmptyHabitStreakState(habit.id);
-    const nextDate = currentState.lastEvaluatedDate
-      ? clock.addDays(currentState.lastEvaluatedDate, 1)
-      : firstTrackedDate;
-    if (clock.compareDateKeys(nextDate, cursor) > 0) {
-      continue;
-    }
-    nextStates.set(
-      habit.id,
-      getNextHabitStreakState({
-        cursor,
-        dayStatus,
-        freezeUsed,
-        habit: habitById.get(habit.id) ?? null,
-        hasIncompleteHabitCarryover: habitIdsWithIncompleteCarryovers.has(
-          habit.id
-        ),
-        state: currentState,
-      })
+  while (date && date <= yesterday) {
+    const day = date;
+    const getOutcome = readDay(day);
+    current = current.map((state) =>
+      getNextDate(state, firstTrackedDate) > day
+        ? state
+        : advanceStreak(state, day, getOutcome(state))
     );
+    date = addDays(day, 1);
   }
-  return nextStates;
+
+  return current;
 }
 
-function syncHabitStreakStates(
-  repository: StreakSyncRepository,
-  clock: Clock,
+function readClosedDay({ history }: SqliteAppRepository, date: string) {
+  history.ensureStatusRowsForDate(date);
+  const [summary] = history.getDailySummariesInRange(date, date);
+
+  return {
+    dayStatus: summary
+      ? summary.dayStatus
+      : (history.getDayStatus(date)?.kind ?? null),
+    freezeUsed: summary?.freezeUsed ?? false,
+    incompleteCarryovers: history
+      .getHabitCarryoversForDate(date)
+      .filter(({ completed }) => !completed),
+  };
+}
+
+function syncHabitStreaks(
+  repository: SqliteAppRepository,
   firstTrackedDate: string,
   yesterday: string
 ): void {
-  const dailyHabits = repository.habits.getHabits().filter(isDailyHabit);
-  const habitIds = dailyHabits.map((habit) => habit.id);
-  if (habitIds.length === 0) {
-    return;
-  }
-
-  const persistedStates =
-    repository.streaks.getPersistedHabitStreakStates(habitIds);
-  const shouldBackfillMissingStates = persistedStates.length === 0;
-  let stateByHabitId = new Map(
-    persistedStates.map((state) => [state.habitId, state])
-  );
-  let addedMissingState = false;
-
-  for (const habitId of habitIds) {
-    if (stateByHabitId.has(habitId)) {
-      continue;
-    }
-
-    stateByHabitId.set(habitId, {
-      ...createEmptyHabitStreakState(habitId),
-      lastEvaluatedDate: shouldBackfillMissingStates ? null : yesterday,
-    });
-    addedMissingState = true;
-  }
-
-  const firstUnevaluatedDate = getFirstUnevaluatedDate(
-    dailyHabits.map((habit) => {
-      const state = stateByHabitId.get(habit.id);
-      return state?.lastEvaluatedDate
-        ? clock.addDays(state.lastEvaluatedDate, 1)
-        : firstTrackedDate;
-    }),
-    clock,
-    yesterday
+  const habitIds = repository.habits
+    .getHabits()
+    .filter(isDailyHabit)
+    .map(({ id }) => id);
+  const persisted = repository.streaks.getPersistedHabitStreakStates(habitIds);
+  // Without any saved streaks, every habit is backfilled from its history.
+  const newStreak = {
+    ...EMPTY_STREAK,
+    lastEvaluatedDate: persisted.length === 0 ? null : yesterday,
+  };
+  const states = habitIds.map(
+    (habitId) =>
+      persisted.find((state) => state.habitId === habitId) ?? {
+        ...newStreak,
+        habitId,
+      }
   );
 
-  if (!firstUnevaluatedDate) {
-    if (addedMissingState) {
-      repository.streaks.savePersistedHabitStreakStates([
-        ...stateByHabitId.values(),
-      ]);
-    }
-    return;
-  }
-
-  let cursor = firstUnevaluatedDate;
-
-  while (clock.compareDateKeys(cursor, yesterday) <= 0) {
-    const { dayStatus, freezeUsed } = getClosedDayStreakInputs(
+  const next = catchUpStreaks(states, firstTrackedDate, yesterday, (date) => {
+    const { dayStatus, freezeUsed, incompleteCarryovers } = readClosedDay(
       repository,
-      cursor
+      date
     );
-    const habitIdsWithIncompleteCarryovers = new Set(
-      repository.history
-        .getHabitCarryoversForDate(cursor)
-        .filter((carryover) => !carryover.completed)
-        .map((carryover) => carryover.id)
-    );
-    const habitById = new Map(
-      repository.history
-        .getHabitsWithStatus(cursor)
-        .filter(isDailyHabit)
-        .map((habit) => [habit.id, habit])
-    );
-    stateByHabitId = getHabitStreakStatesForDay({
-      clock,
-      cursor,
-      dailyHabits,
-      dayStatus,
-      firstTrackedDate,
-      freezeUsed,
-      habitById,
-      habitIdsWithIncompleteCarryovers,
-      stateByHabitId,
-    });
+    const habits = repository.history.getHabitsWithStatus(date);
 
-    cursor = clock.addDays(cursor, 1);
-  }
+    return ({ currentStreak, habitId }) => {
+      const habit = habits.find(({ id }) => id === habitId);
+      if (dayStatus || freezeUsed || !habit) {
+        return "neutral";
+      }
 
-  repository.streaks.savePersistedHabitStreakStates([
-    ...stateByHabitId.values(),
-  ]);
-}
-
-function getNextCategoryStreakState({
-  categoryHabits,
-  cursor,
-  dayStatus,
-  hasIncompleteCategoryCarryover,
-  state,
-}: {
-  categoryHabits: Pick<HabitWithStatus, "category" | "completed">[];
-  cursor: string;
-  dayStatus: DayStatusKind | null;
-  hasIncompleteCategoryCarryover: boolean;
-  state: PersistedCategoryStreakState;
-}): PersistedCategoryStreakState {
-  const isRestorativeDay = dayStatus === "rest" || dayStatus === "sick";
-  const hasBlockingCarryover =
-    hasIncompleteCategoryCarryover && state.currentStreak > 0;
-  const isCategoryComplete =
-    categoryHabits.every((habit) => habit.completed) && !hasBlockingCarryover;
-
-  return getNextStreakCounterState({
-    cursor,
-    isComplete: isCategoryComplete,
-    isNeutral:
-      isRestorativeDay ||
-      categoryHabits.length === 0 ||
-      (dayStatus === "rescheduled" && !isCategoryComplete),
-    state,
+      const isBlocked =
+        currentStreak > 0 &&
+        incompleteCarryovers.some(({ id }) => id === habitId);
+      return habit.completed && !isBlocked ? "complete" : "missed";
+    };
   });
+
+  const changed = next.filter((state) => !persisted.includes(state));
+  if (changed.length > 0) {
+    repository.streaks.savePersistedHabitStreakStates(changed);
+  }
 }
 
-function syncCategoryStreakStates(
-  repository: StreakSyncRepository,
-  clock: Clock,
+function syncCategoryStreaks(
+  repository: SqliteAppRepository,
   firstTrackedDate: string,
   yesterday: string
 ): void {
-  const stateByCategory = new Map(
-    repository.streaks
-      .getPersistedCategoryStreakStates()
-      .map((state) => [state.category, state])
-  );
-  let addedMissingState = false;
-
-  for (const { value } of HABIT_CATEGORY_SLOTS) {
-    if (stateByCategory.has(value)) {
-      continue;
-    }
-
-    stateByCategory.set(value, createEmptyCategoryStreakState(value));
-    addedMissingState = true;
-  }
-
-  const firstUnevaluatedDate = getFirstUnevaluatedDate(
-    [...stateByCategory.values()].map((state) =>
-      state.lastEvaluatedDate
-        ? clock.addDays(state.lastEvaluatedDate, 1)
-        : firstTrackedDate
-    ),
-    clock,
-    yesterday
+  const persisted = repository.streaks.getPersistedCategoryStreakStates();
+  const states = HABIT_CATEGORY_SLOTS.map(
+    ({ value: category }) =>
+      persisted.find((state) => state.category === category) ?? {
+        ...EMPTY_STREAK,
+        category,
+      }
   );
 
-  if (!firstUnevaluatedDate) {
-    if (addedMissingState) {
-      repository.streaks.savePersistedCategoryStreakStates([
-        ...stateByCategory.values(),
-      ]);
-    }
-    return;
-  }
+  const next = catchUpStreaks(states, firstTrackedDate, yesterday, (date) => {
+    const { dayStatus, incompleteCarryovers } = readClosedDay(repository, date);
+    const habits = repository.history
+      .getHistoricalHabitPeriodStatusesOverlappingRange(date, date)
+      .filter(isDailyHabit);
 
-  let cursor = firstUnevaluatedDate;
-
-  while (clock.compareDateKeys(cursor, yesterday) <= 0) {
-    const { dayStatus } = getClosedDayStreakInputs(repository, cursor);
-    const habitsByCategory = new Map<
-      HabitCategory,
-      Pick<HabitWithStatus, "category" | "completed">[]
-    >();
-    const hasIncompleteCarryoverByCategory = new Set<HabitCategory>();
-
-    for (const carryover of repository.history.getHabitCarryoversForDate(
-      cursor
-    )) {
-      if (!carryover.completed) {
-        hasIncompleteCarryoverByCategory.add(carryover.category);
-      }
-    }
-
-    for (const habit of repository.history
-      .getHistoricalHabitPeriodStatusesOverlappingRange(cursor, cursor)
-      .filter(isDailyHabit)) {
-      const categoryHabits = habitsByCategory.get(habit.category) ?? [];
-      categoryHabits.push(habit);
-      habitsByCategory.set(habit.category, categoryHabits);
-    }
-
-    for (const { value } of HABIT_CATEGORY_SLOTS) {
-      const currentState =
-        stateByCategory.get(value) ?? createEmptyCategoryStreakState(value);
-      const nextDate = currentState.lastEvaluatedDate
-        ? clock.addDays(currentState.lastEvaluatedDate, 1)
-        : firstTrackedDate;
-
-      if (clock.compareDateKeys(nextDate, cursor) > 0) {
-        continue;
-      }
-
-      stateByCategory.set(
-        value,
-        getNextCategoryStreakState({
-          categoryHabits: habitsByCategory.get(value) ?? [],
-          cursor,
-          dayStatus,
-          hasIncompleteCategoryCarryover:
-            hasIncompleteCarryoverByCategory.has(value),
-          state: currentState,
-        })
+    return ({ category, currentStreak }) => {
+      const categoryHabits = habits.filter(
+        (habit) => habit.category === category
       );
-    }
+      if (
+        dayStatus === "rest" ||
+        dayStatus === "sick" ||
+        categoryHabits.length === 0
+      ) {
+        return "neutral";
+      }
 
-    cursor = clock.addDays(cursor, 1);
+      const isBlocked =
+        currentStreak > 0 &&
+        incompleteCarryovers.some((habit) => habit.category === category);
+      if (categoryHabits.every(({ completed }) => completed) && !isBlocked) {
+        return "complete";
+      }
+
+      return dayStatus === "rescheduled" ? "neutral" : "missed";
+    };
+  });
+
+  const changed = next.filter((state) => !persisted.includes(state));
+  if (changed.length > 0) {
+    repository.streaks.savePersistedCategoryStreakStates(changed);
   }
-
-  repository.streaks.savePersistedCategoryStreakStates([
-    ...stateByCategory.values(),
-  ]);
 }
 
+/** Carries unfinished habits to the next day and returns the day's status. */
+function settleDayStatus(
+  { history }: SqliteAppRepository,
+  date: string,
+  hasUnfinishedHabit: boolean,
+  hasIncompleteCarryover: boolean
+): DayStatusKind | null {
+  const kind = history.getDayStatus(date)?.kind ?? null;
+  if (kind === "rest" || kind === "sick") {
+    return kind;
+  }
+
+  const settledAt = `${date}T23:59:59.000`;
+  if (hasUnfinishedHabit) {
+    history.createHabitCarryovers(date, addDays(date, 1), settledAt);
+  }
+
+  // A day can only be rescheduled once: its own carryovers must be done.
+  if (hasUnfinishedHabit && !hasIncompleteCarryover) {
+    history.setDayStatus(date, "rescheduled", settledAt);
+    return "rescheduled";
+  }
+
+  if (kind === "rescheduled") {
+    history.clearDayStatus(date);
+  }
+  return null;
+}
+
+function settleDay(
+  repository: SqliteAppRepository,
+  state: StreakState,
+  date: string
+): StreakState {
+  const { history } = repository;
+  history.ensureStatusRowsForDate(date);
+  const habits = history.getHabitsWithStatus(date).filter(isDailyHabit);
+  const hasUnfinishedHabit = habits.some(({ completed }) => !completed);
+  const hasIncompleteCarryover = history
+    .getHabitCarryoversForDate(date)
+    .some(({ completed }) => !completed);
+  const dayStatus = settleDayStatus(
+    repository,
+    date,
+    hasUnfinishedHabit,
+    hasIncompleteCarryover
+  );
+
+  if (habits.length === 0 && !hasIncompleteCarryover && !dayStatus) {
+    return { ...state, lastEvaluatedDate: date };
+  }
+
+  const [existingSummary] = history.getDailySummariesInRange(date, date);
+  const next = settleClosedDay(state, {
+    allCompleted:
+      habits.length > 0 &&
+      !hasUnfinishedHabit &&
+      (!hasIncompleteCarryover || state.currentStreak === 0),
+    completedAt: existingSummary?.completedAt ?? `${date}T23:59:59.000`,
+    dayStatus,
+  });
+  history.saveDailySummary({
+    allCompleted: next.allCompleted,
+    completedAt: next.completedAt,
+    date,
+    dayStatus: next.dayStatus,
+    freezeUsed: next.freezeUsed,
+    streakCountAfterDay: next.currentStreak,
+  });
+
+  return {
+    availableFreezes: next.availableFreezes,
+    bestStreak: next.bestStreak,
+    currentStreak: next.currentStreak,
+    lastEvaluatedDate: date,
+  };
+}
+
+/** Settles every unprocessed day up to yesterday. */
 export function syncRollingState(
-  repository: StreakSyncRepository,
+  repository: SqliteAppRepository,
   clock: Clock
 ): void {
   const today = clock.todayKey();
   repository.history.ensureStatusRowsForDate(today);
 
-  const persisted = repository.streaks.getPersistedStreakState();
-  const yesterday = clock.addDays(today, -1);
-  const firstTrackedDate = repository.history.getFirstTrackedDate();
-
-  if (!firstTrackedDate) {
+  const { firstDate } = repository.history.getTrackedDateRange();
+  if (!firstDate) {
     return;
   }
 
-  let cursor = persisted.lastEvaluatedDate
-    ? clock.addDays(persisted.lastEvaluatedDate, 1)
-    : firstTrackedDate;
+  const yesterday = addDays(today, -1);
+  let state = repository.streaks.getPersistedStreakState();
+  let date = getNextDate(state, firstDate);
 
-  if (clock.compareDateKeys(cursor, yesterday) > 0) {
-    syncHabitStreakStates(repository, clock, firstTrackedDate, yesterday);
-    syncCategoryStreakStates(repository, clock, firstTrackedDate, yesterday);
-    return;
-  }
-
-  let rollingState = { ...persisted };
-
-  while (clock.compareDateKeys(cursor, yesterday) <= 0) {
-    repository.history.ensureStatusRowsForDate(cursor);
-    const habits = repository.history
-      .getHabitsWithStatus(cursor)
-      .filter(isDailyHabit);
-    const incomingCarryovers =
-      repository.history.getHabitCarryoversForDate(cursor);
-    const hasIncompleteIncomingCarryover = incomingCarryovers.some(
-      (carryover) => !carryover.completed
-    );
-    const allCompleted =
-      habits.length > 0 &&
-      habits.every((habit) => habit.completed) &&
-      (!hasIncompleteIncomingCarryover || rollingState.currentStreak === 0);
-    const currentDayStatus = applyClosedDayCarryoverPolicy({
-      clock,
-      cursor,
-      dailyHabits: habits,
-      repository,
-    });
-
-    if (
-      habits.length === 0 &&
-      !hasIncompleteIncomingCarryover &&
-      !currentDayStatus
-    ) {
-      rollingState.lastEvaluatedDate = cursor;
-      cursor = clock.addDays(cursor, 1);
-      continue;
+  if (date <= yesterday) {
+    for (; date <= yesterday; date = addDays(date, 1)) {
+      state = settleDay(repository, state, date);
     }
-
-    const completedAt = allCompleted
-      ? (repository.history.getExistingCompletedAt(cursor) ??
-        `${cursor}T23:59:59.000`)
-      : null;
-
-    const next = settleClosedDay(
-      { ...rollingState },
-      {
-        allCompleted,
-        completedAt,
-        dayStatus: currentDayStatus,
-      }
-    );
-
-    rollingState = {
-      availableFreezes: next.availableFreezes,
-      bestStreak: next.bestStreak,
-      currentStreak: next.currentStreak,
-      lastEvaluatedDate: cursor,
-    };
-
-    repository.history.saveDailySummary({
-      allCompleted: next.allCompleted,
-      completedAt: next.completedAt,
-      date: cursor,
-      dayStatus: next.dayStatus,
-      freezeUsed: next.freezeUsed,
-      streakCountAfterDay: next.currentStreak,
-    });
-
-    cursor = clock.addDays(cursor, 1);
+    repository.streaks.savePersistedStreakState(state);
   }
 
-  repository.streaks.savePersistedStreakState(rollingState);
-  syncHabitStreakStates(repository, clock, firstTrackedDate, yesterday);
-  syncCategoryStreakStates(repository, clock, firstTrackedDate, yesterday);
+  syncHabitStreaks(repository, firstDate, yesterday);
+  syncCategoryStreaks(repository, firstDate, yesterday);
 }

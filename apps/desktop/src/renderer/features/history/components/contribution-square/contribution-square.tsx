@@ -1,101 +1,67 @@
-import { m } from "framer-motion";
-
-import type { ContributionIntensity } from "@/renderer/features/history/history.types";
-import { hoverLift, tapPress } from "@/renderer/shared/animation/motion";
-import { HISTORY_STATUS_UI } from "@/renderer/shared/components/app/history-status/lib/history-status-ui";
-import type { HistoryStatus } from "@/renderer/shared/components/app/history-status/lib/history-status-ui";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/renderer/shared/components/ui/tooltip";
+import { describeContribution } from "@/renderer/features/history/lib/history-contributions";
+import type {
+  ContributionCell,
+  ContributionIntensity,
+} from "@/renderer/features/history/lib/history-contributions";
+import { Tooltip } from "@/renderer/shared/components/ui/tooltip";
 import { cn } from "@/renderer/shared/lib/class-names";
 import { formatDateKey } from "@/shared/domain/date-format";
 
-interface ContributionCalendarCell {
-  completedCount: number;
-  date: string;
-  intensity: ContributionIntensity;
-  isToday: boolean;
-  label: string;
-  status: HistoryStatus;
-  totalCount: number;
-}
-
 interface ContributionSquareProps {
-  cell: ContributionCalendarCell;
+  cell: ContributionCell;
+  isSelected: boolean;
+  onSelect: () => void;
 }
 
-const CONTRIBUTION_INTENSITY_CLASSNAMES: Record<ContributionIntensity, string> =
-  {
-    0: "border-border/60 bg-transparent",
-    1: "border-primary/20 bg-primary/15",
-    2: "border-primary/35 bg-primary/30",
-    3: "border-primary/50 bg-primary/55",
-    4: "border-primary/70 bg-primary/85",
-  };
+const INTENSITY_CLASS_NAMES: Record<ContributionIntensity, string> = {
+  0: "border-border/60 bg-transparent",
+  1: "border-primary/20 bg-primary/15",
+  2: "border-primary/35 bg-primary/30",
+  3: "border-primary/50 bg-primary/55",
+  4: "border-primary/70 bg-primary/85",
+};
 
-function getContributionSquareClassName(
-  cell: ContributionCalendarCell
-): string {
-  if (cell.status === "complete") {
-    return HISTORY_STATUS_UI.complete.squareClassName;
+function getSquareClassName({ intensity, status }: ContributionCell): string {
+  if (status === "complete") {
+    return "border-primary/80 bg-primary";
   }
-
-  if (cell.status === "freeze") {
-    return HISTORY_STATUS_UI.freeze.squareClassName;
+  if (status === "freeze") {
+    return "border-sky-500/85 bg-sky-400/85";
   }
-
-  return CONTRIBUTION_INTENSITY_CLASSNAMES[cell.intensity];
+  return INTENSITY_CLASS_NAMES[intensity];
 }
 
-export function ContributionSquare({ cell }: ContributionSquareProps) {
-  const completionLabel =
-    cell.totalCount === 0
-      ? "No daily habits tracked"
-      : `${cell.completedCount}/${cell.totalCount} daily habits completed`;
-  let detailLabel = "No tracked data";
-
-  if (cell.status === "freeze") {
-    detailLabel = "Freeze used to preserve streak";
-  } else if (cell.status === "complete") {
-    detailLabel = "All daily habits completed";
-  } else if (cell.status === "in-progress") {
-    detailLabel = "Still in progress";
-  } else if (cell.status === "missed") {
-    detailLabel = "Day ended incomplete";
-  }
+export function ContributionSquare({
+  cell,
+  isSelected,
+  onSelect,
+}: ContributionSquareProps) {
+  const dateLabel = formatDateKey(cell.date, "fullDateWithDayShort");
+  const { completion, detail } = describeContribution(cell);
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <m.div
-          aria-label={cell.label}
-          className={cn(
-            "size-3.5 cursor-help rounded-[2px] border outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
-            getContributionSquareClassName(cell),
-            cell.isToday && "ring-1 ring-ring/60 ring-offset-1 ring-offset-card"
-          )}
-          tabIndex={0}
-          whileHover={hoverLift}
-          whileTap={tapPress}
-        />
-      </TooltipTrigger>
-      <TooltipContent
-        className="max-w-[220px] rounded-md border border-border/60 bg-card px-3 py-2 text-card-foreground shadow-lg"
-        side="top"
-        sideOffset={8}
-      >
+    <Tooltip
+      className="max-w-[220px] rounded-md border border-border/60 bg-card px-3 py-2 text-card-foreground shadow-lg"
+      content={
         <div className="space-y-1">
-          <p className="ui-eyebrow text-[11px]">
-            {formatDateKey(cell.date, "fullDateWithDayShort")}
-          </p>
-          <p className="text-sm font-medium text-foreground">
-            {completionLabel}
-          </p>
-          <p className="text-xs text-muted-foreground">{detailLabel}</p>
+          <p className="ui-eyebrow text-[11px]">{dateLabel}</p>
+          <p className="text-sm font-medium text-foreground">{completion}</p>
+          <p className="text-xs text-muted-foreground">{detail}</p>
         </div>
-      </TooltipContent>
+      }
+    >
+      <button
+        aria-label={`Select ${dateLabel}: ${completion}. ${detail}`}
+        className={cn(
+          "size-3.5 rounded-[2px] border transition-[translate,scale] outline-none motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+          getSquareClassName(cell),
+          cell.isToday && "ring-1 ring-ring/60 ring-offset-1 ring-offset-card",
+          isSelected && "ring-1 ring-primary ring-offset-1"
+        )}
+        disabled={cell.status === "empty"}
+        onClick={onSelect}
+        type="button"
+      />
     </Tooltip>
   );
 }

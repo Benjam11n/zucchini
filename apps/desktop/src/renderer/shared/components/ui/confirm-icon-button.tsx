@@ -1,58 +1,38 @@
-import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/renderer/shared/components/ui/button";
 
 interface ConfirmIconButtonProps {
-  confirmLabel: string;
-  icon: ReactNode;
-  idleLabel: string;
-  onConfirm: () => Promise<void> | void;
-  resetKey?: string | number;
-  size?: "icon" | "icon-lg" | "icon-sm" | "icon-xs" | "sm";
-  variant?: "destructive" | "ghost" | "outline" | "secondary";
+  /** What it does, such as "Archive Reading". */
+  label: string;
+  icon: LucideIcon;
+  onConfirm: () => void;
 }
 
-function getConfirmSize(size: NonNullable<ConfirmIconButtonProps["size"]>) {
-  return size === "icon-xs" ? "xs" : "sm";
-}
-
+/** Runs its action on the second click. */
 export function ConfirmIconButton({
-  confirmLabel,
-  icon,
-  idleLabel,
+  icon: Icon,
+  label,
   onConfirm,
-  resetKey,
-  size = "icon-sm",
-  variant = "destructive",
 }: ConfirmIconButtonProps) {
-  const [confirmationState, setConfirmationState] = useState({
-    isConfirming: false,
-    resetKey,
-  });
-  const isConfirming =
-    confirmationState.resetKey === resetKey && confirmationState.isConfirming;
+  const [isConfirming, setIsConfirming] = useState(false);
 
   return (
     <Button
-      aria-label={isConfirming ? confirmLabel : idleLabel}
-      onBlur={() => {
-        setConfirmationState({ isConfirming: false, resetKey });
-      }}
-      onClick={async () => {
-        if (!isConfirming) {
-          setConfirmationState({ isConfirming: true, resetKey });
-          return;
+      aria-label={isConfirming ? `Confirm: ${label}` : label}
+      onBlur={() => setIsConfirming(false)}
+      onClick={() => {
+        setIsConfirming(!isConfirming);
+        if (isConfirming) {
+          onConfirm();
         }
-
-        await onConfirm();
-        setConfirmationState({ isConfirming: false, resetKey });
       }}
-      size={isConfirming ? getConfirmSize(size) : size}
+      size={isConfirming ? "sm" : "icon-sm"}
       type="button"
-      variant={variant}
+      variant="destructive"
     >
-      {isConfirming ? "Confirm" : icon}
+      {isConfirming ? "Confirm" : <Icon className="size-3.5" />}
     </Button>
   );
 }

@@ -27,20 +27,11 @@ export const persistedFocusTimerStateSchema = z
     status: focusTimerStatusSchema,
     timerSessionId: z.string().trim().min(1).max(120).nullable(),
   })
-  .superRefine((state, context) => {
-    if (state.phase === "break" && state.breakVariant === null) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Break timers must include a break variant.",
-        path: ["breakVariant"],
-      });
+  .refine(
+    ({ breakVariant, phase }) =>
+      (phase === "break") === (breakVariant !== null),
+    {
+      error: "Only break timers have a break variant.",
+      path: ["breakVariant"],
     }
-
-    if (state.phase === "focus" && state.breakVariant !== null) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Focus timers cannot include a break variant.",
-        path: ["breakVariant"],
-      });
-    }
-  });
+  );

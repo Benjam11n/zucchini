@@ -1,168 +1,126 @@
-import { AnimatePresence, LazyMotion, domAnimation, m } from "framer-motion";
 import { Bell, ListTodo, Palette, TimerReset } from "lucide-react";
 
-/**
- * Settings tab page.
- *
- * It groups app preferences, reminder controls, appearance options, and habit
- * management into one place while surfacing the current save state.
- */
 import { AppearanceSettingsCard } from "@/renderer/features/settings/components/appearance-settings-card/appearance-settings-card";
 import { CategorySettingsCard } from "@/renderer/features/settings/components/category-settings-card/category-settings-card";
 import { DataManagementSettingsCard } from "@/renderer/features/settings/components/data-management-settings-card/data-management-settings-card";
 import { FocusQuotaSettingsCard } from "@/renderer/features/settings/components/focus-quota-settings-card/focus-quota-settings-card";
-import { HabitManagementCard } from "@/renderer/features/settings/components/habit-management-card/habit-management-card";
 import { PomodoroSettingsCard } from "@/renderer/features/settings/components/pomodoro-settings-card/pomodoro-settings-card";
 import { ReminderSettingsCard } from "@/renderer/features/settings/components/reminder-settings-card/reminder-settings-card";
+import { SettingsCardHeader } from "@/renderer/features/settings/components/settings-card-header/settings-card-header";
 import { UpdateSettingsCard } from "@/renderer/features/settings/components/update-settings-card/update-settings-card";
 import { WindDownSettingsCard } from "@/renderer/features/settings/components/wind-down-settings-card/wind-down-settings-card";
-import { getSettingsSaveStatus } from "@/renderer/features/settings/lib/settings-save-status";
-import type {
-  SettingsPageActions,
-  SettingsPageViewModel,
-} from "@/renderer/features/settings/settings.types";
 import {
-  staggerContainerVariants,
-  staggerItemVariants,
-} from "@/renderer/shared/animation/motion";
+  changeSettings,
+  useSettingsStore,
+} from "@/renderer/features/settings/state/settings-store";
+import { HabitManagementContent } from "@/renderer/shared/components/app/habit-management/habit-management-content/habit-management-content";
 import { Badge } from "@/renderer/shared/components/ui/badge";
+import { Card, CardContent } from "@/renderer/shared/components/ui/card";
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "@/renderer/shared/components/ui/tabs";
+import type { RunTodayCommand } from "@/shared/contracts/ipc/app-command-registry";
+import type { FocusQuotaGoalWithStatus } from "@/shared/domain/goal";
+import type { Habit } from "@/shared/domain/habit";
+import type { AppSettings } from "@/shared/domain/settings";
+
+const SAVE_STATUS = {
+  error: {
+    label: "Could not save settings. Your changes are still on screen.",
+    variant: "destructive",
+  },
+  idle: null,
+  invalid: { label: "Fix highlighted settings", variant: "destructive" },
+  pending: { label: "Unsaved changes", variant: "outline" },
+  saving: { label: "Saving...", variant: "secondary" },
+} as const;
 
 interface SettingsPageProps {
-  actions: SettingsPageActions;
-  viewModel: SettingsPageViewModel;
+  focusQuotaGoals: FocusQuotaGoalWithStatus[];
+  habits: Habit[];
+  onCommand: RunTodayCommand;
+  onOpenWindDown: () => void;
+  settings: AppSettings;
 }
 
-export function SettingsPage(props: SettingsPageProps) {
-  const { actions, viewModel } = props;
-  const currentSaveStatus = getSettingsSaveStatus(viewModel.savePhase);
+export function SettingsPage({
+  focusQuotaGoals,
+  habits,
+  onCommand,
+  onOpenWindDown,
+  settings,
+}: SettingsPageProps) {
+  const { fieldErrors, savePhase } = useSettingsStore();
+  const saveStatus = SAVE_STATUS[savePhase];
+  const cardProps = { fieldErrors, onChange: changeSettings, settings };
 
   return (
-    <LazyMotion features={domAnimation}>
-      <m.div
-        animate="animate"
-        className="grid gap-6"
-        initial="initial"
-        variants={staggerContainerVariants}
-      >
-        <AnimatePresence>
-          {currentSaveStatus && (
-            <m.div
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-full border border-border/60 bg-background/80 p-1 shadow-lg backdrop-blur-md"
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              layout
-              key={currentSaveStatus.text}
-              transition={{ duration: 0.2 }}
-            >
-              <m.div layout>
-                <Badge variant={currentSaveStatus.variant}>
-                  {currentSaveStatus.text}
-                </Badge>
-              </m.div>
-              {viewModel.savePhase === "error" ? (
-                <m.p
-                  layout
-                  className="px-2 text-sm font-medium text-destructive"
-                >
-                  {viewModel.saveErrorMessage}
-                </m.p>
-              ) : null}
-            </m.div>
-          )}
-        </AnimatePresence>
+    <>
+      {saveStatus ? (
+        <div className="fixed right-6 bottom-6 z-50 rounded-full border border-border/60 bg-background/80 p-1 shadow-lg backdrop-blur-md duration-200 animate-in fade-in-0 motion-safe:slide-in-from-bottom-2">
+          <Badge variant={saveStatus.variant}>{saveStatus.label}</Badge>
+        </div>
+      ) : null}
 
-        <Tabs className="w-full" defaultValue="general">
-          <m.section variants={staggerItemVariants}>
-            <TabsList className="mb-6 w-full">
-              <TabsTrigger className="flex-1" value="general">
-                <Bell className="size-4" />
-                General
-              </TabsTrigger>
-              <TabsTrigger className="flex-1" value="desktop">
-                <ListTodo className="size-4" />
-                Habits
-              </TabsTrigger>
-              <TabsTrigger className="flex-1" value="pomodoro">
-                <TimerReset className="size-4" />
-                Pomodoro
-              </TabsTrigger>
-              <TabsTrigger className="flex-1" value="appearance">
-                <Palette className="size-4" />
-                Appearance
-              </TabsTrigger>
-            </TabsList>
-          </m.section>
+      <Tabs className="w-full" defaultValue="general">
+        <TabsList className="mb-6 w-full">
+          <TabsTrigger className="flex-1" value="general">
+            <Bell className="size-4" />
+            General
+          </TabsTrigger>
+          <TabsTrigger className="flex-1" value="habits">
+            <ListTodo className="size-4" />
+            Habits
+          </TabsTrigger>
+          <TabsTrigger className="flex-1" value="pomodoro">
+            <TimerReset className="size-4" />
+            Pomodoro
+          </TabsTrigger>
+          <TabsTrigger className="flex-1" value="appearance">
+            <Palette className="size-4" />
+            Appearance
+          </TabsTrigger>
+        </TabsList>
 
-          <TabsContent value="general">
-            <m.div className="grid gap-6" variants={staggerItemVariants}>
-              <ReminderSettingsCard
-                fieldErrors={viewModel.fieldErrors}
-                onChange={actions.settings.change}
-                settings={viewModel.settings}
-              />
-              <UpdateSettingsCard />
-              <DataManagementSettingsCard
-                actions={actions.dataManagement}
-                onChange={actions.settings.change}
-                settings={viewModel.settings}
-              />
-            </m.div>
-          </TabsContent>
+        <TabsContent className="grid gap-6" value="general">
+          <ReminderSettingsCard {...cardProps} />
+          <UpdateSettingsCard />
+          <DataManagementSettingsCard {...cardProps} />
+        </TabsContent>
 
-          <TabsContent value="pomodoro">
-            <m.section variants={staggerItemVariants}>
-              <PomodoroSettingsCard
-                fieldErrors={viewModel.fieldErrors}
-                onChange={actions.settings.change}
-                settings={viewModel.settings}
-              />
-            </m.section>
-          </TabsContent>
+        <TabsContent value="pomodoro">
+          <PomodoroSettingsCard {...cardProps} />
+        </TabsContent>
 
-          <TabsContent value="appearance">
-            <m.section variants={staggerItemVariants}>
-              <AppearanceSettingsCard
-                fieldErrors={viewModel.fieldErrors}
-                onChange={actions.settings.change}
-                settings={viewModel.settings}
-              />
-            </m.section>
-          </TabsContent>
+        <TabsContent value="appearance">
+          <AppearanceSettingsCard {...cardProps} />
+        </TabsContent>
 
-          <TabsContent value="desktop">
-            <m.div className="grid gap-6" variants={staggerItemVariants}>
-              <WindDownSettingsCard
-                fieldErrors={viewModel.fieldErrors}
-                onChange={actions.settings.change}
-                onOpenWindDown={actions.openWindDown}
-                settings={viewModel.settings}
-              />
-              <CategorySettingsCard
-                fieldErrors={viewModel.fieldErrors}
-                onChange={actions.settings.change}
-                settings={viewModel.settings}
-              />
-              <HabitManagementCard
-                actions={actions.habits}
-                habits={viewModel.habits}
-              />
-              <FocusQuotaSettingsCard
-                focusQuotaGoals={viewModel.focusQuotaGoals}
-                onArchiveFocusQuotaGoal={actions.focusQuotaGoals.archive}
-                onUnarchiveFocusQuotaGoal={actions.focusQuotaGoals.unarchive}
-                onUpsertFocusQuotaGoal={actions.focusQuotaGoals.upsert}
-              />
-            </m.div>
-          </TabsContent>
-        </Tabs>
-      </m.div>
-    </LazyMotion>
+        <TabsContent className="grid gap-6" value="habits">
+          <WindDownSettingsCard
+            {...cardProps}
+            onOpenWindDown={onOpenWindDown}
+          />
+          <CategorySettingsCard {...cardProps} />
+          <Card>
+            <SettingsCardHeader
+              description="Create, edit, and reorder your habits."
+              icon={ListTodo}
+              title="Manage habits"
+            />
+            <CardContent>
+              <HabitManagementContent habits={habits} onCommand={onCommand} />
+            </CardContent>
+          </Card>
+          <FocusQuotaSettingsCard
+            focusQuotaGoals={focusQuotaGoals}
+            onCommand={onCommand}
+          />
+        </TabsContent>
+      </Tabs>
+    </>
   );
 }

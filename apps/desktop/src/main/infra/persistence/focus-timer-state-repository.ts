@@ -1,81 +1,7 @@
-import { eq } from "drizzle-orm";
-
 import { focusTimerState } from "@/main/infra/db/schema";
 import type { SqliteDatabaseClient } from "@/main/infra/db/sqlite-client";
 import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 import { persistedFocusTimerStateSchema } from "@/shared/domain/schemas/focus-timer";
-
-const FOCUS_TIMER_STATE_ROW_ID = 1;
-
-type FocusTimerStateRow = typeof focusTimerState.$inferSelect;
-
-function toLastCompletedBreak(row: FocusTimerStateRow) {
-  if (
-    !row.lastCompletedBreakCompletedAt ||
-    !row.lastCompletedBreakTimerSessionId ||
-    !row.lastCompletedBreakVariant
-  ) {
-    return null;
-  }
-
-  return {
-    completedAt: row.lastCompletedBreakCompletedAt,
-    timerSessionId: row.lastCompletedBreakTimerSessionId,
-    variant: row.lastCompletedBreakVariant,
-  };
-}
-
-function toPersistedFocusTimerStateInput(row: FocusTimerStateRow) {
-  return {
-    breakVariant: row.breakVariant,
-    completedFocusCycles: row.completedFocusCycles,
-    cycleId: row.cycleId,
-    endsAt: row.endsAt,
-    focusDurationMs: row.focusDurationMs,
-    lastCompletedBreak: toLastCompletedBreak(row),
-    lastUpdatedAt: row.lastUpdatedAt,
-    phase: row.phase,
-    remainingMs: row.remainingMs,
-    startedAt: row.startedAt,
-    status: row.status,
-    timerSessionId: row.timerSessionId,
-  };
-}
-
-function toFocusTimerStateRow(state: PersistedFocusTimerState) {
-  return {
-    breakVariant: state.breakVariant,
-    completedFocusCycles: state.completedFocusCycles,
-    cycleId: state.cycleId,
-    endsAt: state.endsAt,
-    focusDurationMs: state.focusDurationMs,
-    lastCompletedBreakCompletedAt:
-      state.lastCompletedBreak?.completedAt ?? null,
-    lastCompletedBreakTimerSessionId:
-      state.lastCompletedBreak?.timerSessionId ?? null,
-    lastCompletedBreakVariant: state.lastCompletedBreak?.variant ?? null,
-    lastUpdatedAt: state.lastUpdatedAt,
-    phase: state.phase,
-    remainingMs: state.remainingMs,
-    startedAt: state.startedAt,
-    status: state.status,
-    timerSessionId: state.timerSessionId,
-  };
-}
-
-function toPersistedFocusTimerState(
-  row: FocusTimerStateRow | undefined
-): PersistedFocusTimerState | null {
-  if (!row) {
-    return null;
-  }
-
-  const parsed = persistedFocusTimerStateSchema.safeParse(
-    toPersistedFocusTimerStateInput(row)
-  );
-
-  return parsed.success ? parsed.data : null;
-}
 
 export class SqliteFocusTimerStateRepository {
   private readonly client: SqliteDatabaseClient;
@@ -85,36 +11,47 @@ export class SqliteFocusTimerStateRepository {
   }
 
   getState(): PersistedFocusTimerState | null {
-    return this.client.run("getFocusTimerState", () =>
-      toPersistedFocusTimerState(
-        this.client
-          .getDrizzle()
-          .select()
-          .from(focusTimerState)
-          .where(eq(focusTimerState.id, FOCUS_TIMER_STATE_ROW_ID))
-          .get()
-      )
-    );
-  }
+    const row = this.client.db.select().from(focusTimerState).get();
+    if (!row) {
+      return null;
+    }
 
-  saveState(state: PersistedFocusTimerState): PersistedFocusTimerState {
-    const row = toFocusTimerStateRow(state);
-
-    this.client.run("saveFocusTimerState", () => {
-      this.client
-        .getDrizzle()
-        .insert(focusTimerState)
-        .values({
-          id: FOCUS_TIMER_STATE_ROW_ID,
-          ...row,
-        })
-        .onConflictDoUpdate({
-          set: row,
-          target: focusTimerState.id,
-        })
-        .run();
+    const {
+      id: _id,
+      lastCompletedBreakCompletedAt: completedAt,
+      lastCompletedBreakTimerSessionId: timerSessionId,
+      lastCompletedBreakVariant: variant,
+      ...state
+    } = row;
+    const result = persistedFocusTimerStateSchema.safeParse({
+      ...state,
+      lastCompletedBreak:
+        completedAt && timerSessionId && variant
+          ? { completedAt, timerSessionId, variant }
+          : null,
     });
 
-    return this.getState() ?? state;
+    return result.data ?? null;
+  }
+
+  saveState({
+    lastCompletedBreak,
+    ...state
+  }: PersistedFocusTimerState): PersistedFocusTimerState {
+    const row = {
+      ...state,
+      id: 1,
+      lastCompletedBreakCompletedAt: lastCompletedBreak?.completedAt ?? null,
+      lastCompletedBreakTimerSessionId:
+        lastCompletedBreak?.timerSessionId ?? null,
+      lastCompletedBreakVariant: lastCompletedBreak?.variant ?? null,
+    };
+    this.client.db
+      .insert(focusTimerState)
+      .values(row)
+      .onConflictDoUpdate({ set: row, target: focusTimerState.id })
+      .run();
+
+    return { ...state, lastCompletedBreak };
   }
 }

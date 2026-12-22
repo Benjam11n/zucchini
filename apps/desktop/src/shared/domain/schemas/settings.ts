@@ -1,81 +1,68 @@
 import { z } from "zod";
 
-import { isValidTimeZone } from "@/shared/domain/date-key";
+import { APP_CONFIG } from "@/shared/config/app-config";
 import { FOCUS_TIMER_SHORTCUT_REFERENCE } from "@/shared/domain/keyboard-shortcuts";
 import { isoTimestampSchema } from "@/shared/domain/schemas/date";
 import { habitCategoryPreferencesSchema } from "@/shared/domain/schemas/habit";
-import {
-  isValidFocusBreakDurationSeconds,
-  isValidFocusCyclesBeforeLongBreak,
-  isValidFocusDurationSeconds,
-  isValidGlobalShortcutAccelerator,
-  isValidReminderSnoozeMinutes,
-  isValidReminderTime,
-  normalizeGlobalShortcutAccelerator,
-} from "@/shared/domain/settings";
+import { normalizeGlobalShortcutAccelerator } from "@/shared/domain/settings";
 
-const themeModeSchema = z.enum(["system", "light", "dark"]);
-const autoBackupCadenceSchema = z.enum(["off", "daily", "weekly"]);
+const { focus, reminders } = APP_CONFIG;
+
+// These messages are shown in the settings form, so type errors use them too.
+function wholeNumberInRange(
+  { max, min }: { max: number; min: number },
+  error: string
+) {
+  return z.number({ error }).int({ error }).min(min, { error }).max(max, {
+    error,
+  });
+}
+
+function timeOfDay(error: string) {
+  return z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u, { error });
+}
+
 const globalShortcutSchema = z
   .string()
   .trim()
-  .min(1)
   .max(100)
-  .refine(isValidGlobalShortcutAccelerator, {
+  .refine((value) => normalizeGlobalShortcutAccelerator(value) !== null, {
     message: `Global shortcuts must use a supported accelerator like ${FOCUS_TIMER_SHORTCUT_REFERENCE.toggle}.`,
   });
 
 export const appSettingsSchema = z
   .strictObject({
-    autoBackupCadence: autoBackupCadenceSchema,
+    autoBackupCadence: z.enum(["off", "daily", "weekly"]),
     autoBackupLastRunAt: isoTimestampSchema.nullable(),
     categoryPreferences: habitCategoryPreferencesSchema,
-    focusCyclesBeforeLongBreak: z
-      .number()
-      .int()
-      .refine(isValidFocusCyclesBeforeLongBreak, {
-        message: "Cycles before a long break must be between 1 and 12.",
-      }),
-    focusDefaultDurationSeconds: z
-      .number()
-      .int()
-      .refine(isValidFocusDurationSeconds, {
-        message: "Focus duration must be between 1 second and 60 minutes.",
-      }),
-    focusLongBreakSeconds: z
-      .number()
-      .int()
-      .refine(isValidFocusBreakDurationSeconds, {
-        message: "Long break duration must be between 1 second and 60 minutes.",
-      }),
-    focusShortBreakSeconds: z
-      .number()
-      .int()
-      .refine(isValidFocusBreakDurationSeconds, {
-        message:
-          "Short break duration must be between 1 second and 60 minutes.",
-      }),
+    focusCyclesBeforeLongBreak: wholeNumberInRange(
+      focus.cyclesRange,
+      "Cycles before a long break must be between 1 and 12."
+    ),
+    focusDefaultDurationSeconds: wholeNumberInRange(
+      focus.durationRanges.focusSeconds,
+      "Focus duration must be between 1 second and 60 minutes."
+    ),
+    focusLongBreakSeconds: wholeNumberInRange(
+      focus.durationRanges.breakSeconds,
+      "Long break duration must be between 1 second and 60 minutes."
+    ),
+    focusShortBreakSeconds: wholeNumberInRange(
+      focus.durationRanges.breakSeconds,
+      "Short break duration must be between 1 second and 60 minutes."
+    ),
     launchAtLogin: z.boolean(),
     minimizeToTray: z.boolean(),
     reminderEnabled: z.boolean(),
-    reminderSnoozeMinutes: z
-      .number()
-      .int()
-      .refine(isValidReminderSnoozeMinutes, {
-        message: "Reminder snooze minutes must be between 1 and 240.",
-      }),
-    reminderTime: z.string().refine(isValidReminderTime, {
-      message: "Reminder time must use HH:MM 24-hour format.",
-    }),
+    reminderSnoozeMinutes: wholeNumberInRange(
+      reminders.snoozeRange,
+      "Reminder snooze minutes must be between 1 and 240."
+    ),
+    reminderTime: timeOfDay("Reminder time must use HH:MM 24-hour format."),
     resetFocusTimerShortcut: globalShortcutSchema,
-    themeMode: themeModeSchema,
-    timezone: z.string().trim().min(1).refine(isValidTimeZone, {
-      message: "Timezone must be a valid IANA timezone.",
-    }),
+    themeMode: z.enum(["system", "light", "dark"]),
     toggleFocusTimerShortcut: globalShortcutSchema,
-    windDownTime: z.string().refine(isValidReminderTime, {
-      message: "Wind down time must use HH:MM 24-hour format.",
-    }),
+    windDownTime: timeOfDay("Wind down time must use HH:MM 24-hour format."),
   })
   .superRefine((settings, context) => {
     if (settings.focusLongBreakSeconds < settings.focusShortBreakSeconds) {

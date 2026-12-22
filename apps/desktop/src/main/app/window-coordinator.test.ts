@@ -2,13 +2,8 @@ import { createMainWindow } from "@/main/app/windows/main-window";
 
 import { WindowCoordinator } from "./window-coordinator";
 
-vi.mock("@/main/app/window-theme", () => ({
-  applyWindowThemeMode: vi.fn(),
-  getWindowBackgroundColor: () => "#000000",
-}));
-vi.mock("@/main/app/assets", () => ({ resolveRuntimeIconPath: vi.fn() }));
 vi.mock("@/main/app/windows/main-window", () => ({
-  createMainWindow: vi.fn(() => ({ isDestroyed: () => false })),
+  createMainWindow: vi.fn(() => ({})),
 }));
 
 describe("main window close", () => {

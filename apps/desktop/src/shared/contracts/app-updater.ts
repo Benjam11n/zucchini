@@ -1,10 +1,3 @@
-/**
- * Auto-updater IPC contract.
- *
- * Defines the channel names, API interface, and error types for the
- * `electron-updater` integration. The preload bridge implements `AppUpdaterApi`
- * and exposes it as `window.updater` to the renderer.
- */
 export const APP_UPDATER_CHANNELS = {
   checkForUpdates: "app-updater:check",
   downloadUpdate: "app-updater:download",
@@ -12,27 +5,6 @@ export const APP_UPDATER_CHANNELS = {
   installUpdate: "app-updater:install",
   stateChanged: "app-updater:stateChanged",
 } as const;
-
-type AppUpdaterIpcErrorCode = "UPDATE_ERROR";
-
-export interface SerializedAppUpdaterIpcError {
-  code: AppUpdaterIpcErrorCode;
-  message: string;
-}
-
-export type AppUpdaterIpcResponse<T> =
-  | { data: T; ok: true }
-  | { error: SerializedAppUpdaterIpcError; ok: false };
-
-export class AppUpdaterIpcError extends Error {
-  readonly code: AppUpdaterIpcErrorCode;
-
-  constructor({ code, message }: SerializedAppUpdaterIpcError) {
-    super(message);
-    this.code = code;
-    this.name = "AppUpdaterIpcError";
-  }
-}
 
 type AppUpdateStatus =
   | "idle"

@@ -1,6 +1,5 @@
 import { ArrowDownRight } from "lucide-react";
 
-import { getHabitCategoryLabel } from "@/renderer/shared/components/app/habit-category/lib/presentation";
 import { Badge } from "@/renderer/shared/components/ui/badge";
 import {
   Card,
@@ -9,7 +8,6 @@ import {
   CardTitle,
 } from "@/renderer/shared/components/ui/card";
 import { HabitCategoryMarker } from "@/renderer/shared/components/ui/habit-category-marker";
-import { TextWithTooltip } from "@/renderer/shared/components/ui/text-with-tooltip";
 import { useHabitCategoryPreferences } from "@/renderer/shared/providers/habit-category-preferences";
 import type { WeeklyReviewHabitMetric } from "@/shared/domain/weekly-review";
 
@@ -34,10 +32,7 @@ export function WeeklyReviewMostMissedCard({
           </div>
         ) : (
           habits.map((habit) => {
-            const categoryLabel = getHabitCategoryLabel(
-              habit.category,
-              categoryPreferences
-            );
+            const categoryLabel = categoryPreferences[habit.category].label;
 
             return (
               <div
@@ -47,14 +42,13 @@ export function WeeklyReviewMostMissedCard({
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    <HabitCategoryMarker
-                      category={habit.category}
-                      variant="dot"
-                    />
-                    <TextWithTooltip
-                      className="text-sm font-medium text-foreground"
-                      content={habit.name}
-                    />
+                    <HabitCategoryMarker category={habit.category} />
+                    <span
+                      className="truncate text-sm font-medium text-foreground"
+                      title={habit.name}
+                    >
+                      {habit.name}
+                    </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {habit.missedOpportunities} missed of {habit.opportunities}{" "}

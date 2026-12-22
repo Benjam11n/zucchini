@@ -1,8 +1,4 @@
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/renderer/shared/components/ui/tooltip";
+import { Tooltip } from "@/renderer/shared/components/ui/tooltip";
 import { cn } from "@/renderer/shared/lib/class-names";
 import { formatDateKey } from "@/shared/domain/date-format";
 import type {
@@ -51,19 +47,14 @@ function getCellTooltip(
 
 export function HeatmapCell({ cell, habitName }: HeatmapCellProps) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div
-          aria-label={getCellTooltip(habitName, cell)}
-          className={cn(
-            "size-7 rounded-md",
-            getHeatmapCellClassName(cell.status)
-          )}
-        />
-      </TooltipTrigger>
-      <TooltipContent side="top">
-        {getCellTooltip(habitName, cell)}
-      </TooltipContent>
+    <Tooltip content={getCellTooltip(habitName, cell)}>
+      <div
+        aria-label={getCellTooltip(habitName, cell)}
+        className={cn(
+          "size-7 rounded-md",
+          getHeatmapCellClassName(cell.status)
+        )}
+      />
     </Tooltip>
   );
 }

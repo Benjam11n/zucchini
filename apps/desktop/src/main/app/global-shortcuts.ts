@@ -1,10 +1,5 @@
-/**
- * Global keyboard shortcut management for the focus timer.
- *
- * Registers and tracks Electron global shortcuts for toggling and resetting
- * the Pomodoro timer. Handles registration failures gracefully and reports
- * the status of each shortcut so the renderer can display warnings.
- */
+import type { GlobalShortcut } from "electron";
+
 import type {
   FocusTimerAction,
   FocusTimerShortcutRegistration,
@@ -12,158 +7,84 @@ import type {
 } from "@/shared/contracts/api/desktop-api";
 import type { AppSettings } from "@/shared/domain/settings";
 
-import type { GlobalShortcutPort } from "./ports";
-
 const SHORTCUT_REGISTRATION_ERROR =
   "This shortcut could not be registered. It may already be in use by another app.";
 
-type GlobalShortcutAction = FocusTimerAction;
-
-interface ActiveShortcutRegistration {
-  accelerator: string;
-  callback: () => void;
-}
-
-function getShortcutSettings(
-  settings: Pick<
-    AppSettings,
-    "resetFocusTimerShortcut" | "toggleFocusTimerShortcut"
-  >
-): Record<GlobalShortcutAction, string> {
-  return {
-    reset: settings.resetFocusTimerShortcut,
-    toggle: settings.toggleFocusTimerShortcut,
-  };
-}
-
-function createShortcutRegistration(
-  accelerator: string
-): FocusTimerShortcutRegistration {
-  return {
-    accelerator,
-    activeAccelerator: null,
-    errorMessage: null,
-    isRegistered: false,
-  };
-}
-
-export interface FocusTimerGlobalShortcutManager {
-  getStatus: () => FocusTimerShortcutStatus;
-  register: (
-    settings: Pick<
-      AppSettings,
-      "resetFocusTimerShortcut" | "toggleFocusTimerShortcut"
-    >
-  ) => FocusTimerShortcutStatus;
-  unregisterAll: () => void;
-}
+const UNREGISTERED: FocusTimerShortcutRegistration = {
+  accelerator: "",
+  activeAccelerator: null,
+  errorMessage: null,
+  isRegistered: false,
+};
 
 export function createFocusTimerGlobalShortcutManager({
   globalShortcut,
   onAction,
 }: {
-  globalShortcut: GlobalShortcutPort;
-  onAction: (action: GlobalShortcutAction) => void;
-}): FocusTimerGlobalShortcutManager {
-  const activeRegistrations = new Map<
-    GlobalShortcutAction,
-    ActiveShortcutRegistration
-  >();
+  globalShortcut: Pick<
+    GlobalShortcut,
+    "isRegistered" | "register" | "unregister"
+  >;
+  onAction: (action: FocusTimerAction) => void;
+}) {
   let status: FocusTimerShortcutStatus = {
-    reset: createShortcutRegistration(""),
-    toggle: createShortcutRegistration(""),
+    reset: UNREGISTERED,
+    toggle: UNREGISTERED,
   };
 
-  function unregisterAction(action: GlobalShortcutAction) {
-    const existingRegistration = activeRegistrations.get(action);
-
-    if (!existingRegistration) {
-      return;
+  function unregister(action: FocusTimerAction): void {
+    const { activeAccelerator } = status[action];
+    if (activeAccelerator && globalShortcut.isRegistered(activeAccelerator)) {
+      globalShortcut.unregister(activeAccelerator);
     }
-
-    if (globalShortcut.isRegistered(existingRegistration.accelerator)) {
-      globalShortcut.unregister(existingRegistration.accelerator);
-    }
-
-    activeRegistrations.delete(action);
   }
 
-  function registerAction(
-    action: GlobalShortcutAction,
+  function register(
+    action: FocusTimerAction,
     accelerator: string
   ): FocusTimerShortcutRegistration {
-    const existingRegistration = activeRegistrations.get(action);
+    const previous = status[action].activeAccelerator;
+    const tryRegister = (candidate: string) =>
+      globalShortcut.register(candidate, () => onAction(action));
 
-    if (existingRegistration?.accelerator === accelerator) {
+    if (previous !== accelerator) {
+      unregister(action);
+    }
+    if (previous === accelerator || tryRegister(accelerator)) {
       return {
         accelerator,
         activeAccelerator: accelerator,
         errorMessage: null,
         isRegistered: true,
       };
-    }
-
-    if (existingRegistration) {
-      unregisterAction(action);
-    }
-
-    const callback = () => {
-      onAction(action);
-    };
-    const registered = globalShortcut.register(accelerator, callback);
-
-    if (registered) {
-      activeRegistrations.set(action, {
-        accelerator,
-        callback,
-      });
-
-      return {
-        accelerator,
-        activeAccelerator: accelerator,
-        errorMessage: null,
-        isRegistered: true,
-      };
-    }
-
-    if (existingRegistration) {
-      const restored = globalShortcut.register(
-        existingRegistration.accelerator,
-        existingRegistration.callback
-      );
-
-      if (restored) {
-        activeRegistrations.set(action, existingRegistration);
-      }
     }
 
     return {
       accelerator,
-      activeAccelerator: activeRegistrations.get(action)?.accelerator ?? null,
+      activeAccelerator: previous && tryRegister(previous) ? previous : null,
       errorMessage: SHORTCUT_REGISTRATION_ERROR,
       isRegistered: false,
     };
   }
 
   return {
-    getStatus() {
-      return status;
-    },
-    register(settings) {
-      const requestedShortcuts = getShortcutSettings(settings);
+    getStatus: () => status,
+    register(
+      settings: Pick<
+        AppSettings,
+        "resetFocusTimerShortcut" | "toggleFocusTimerShortcut"
+      >
+    ): FocusTimerShortcutStatus {
       status = {
-        reset: registerAction("reset", requestedShortcuts.reset),
-        toggle: registerAction("toggle", requestedShortcuts.toggle),
+        reset: register("reset", settings.resetFocusTimerShortcut),
+        toggle: register("toggle", settings.toggleFocusTimerShortcut),
       };
       return status;
     },
-    unregisterAll() {
-      unregisterAction("reset");
-      unregisterAction("toggle");
-      status = {
-        reset: createShortcutRegistration(""),
-        toggle: createShortcutRegistration(""),
-      };
+    unregisterAll(): void {
+      unregister("reset");
+      unregister("toggle");
+      status = { reset: UNREGISTERED, toggle: UNREGISTERED };
     },
   };
 }

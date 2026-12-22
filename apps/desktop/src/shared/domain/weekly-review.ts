@@ -1,9 +1,3 @@
-/**
- * Weekly review read-models.
- *
- * These types describe the chart-ready data returned to the renderer for the
- * weekly review experience: daily cadence, trend lines, and per-habit metrics.
- */
 import type { HabitCategory, HabitFrequency } from "./habit";
 
 type WeeklyReviewDayStatus =
@@ -48,27 +42,8 @@ export interface WeeklyReviewHabitHeatmapCell {
   weekdayLabel: string;
 }
 
-export interface WeeklyReviewHabitHeatmapRow {
-  category: HabitCategory;
+export interface WeeklyReviewHabitHeatmapRow extends WeeklyReviewHabitMetric {
   cells: WeeklyReviewHabitHeatmapCell[];
-  completedOpportunities: number;
-  completionRate: number;
-  habitId: number;
-  missedOpportunities: number;
-  name: string;
-  opportunities: number;
-}
-
-export interface WeeklyReviewTrendPoint {
-  completedDays: number;
-  completionRate: number;
-  focusMinutes: number;
-  freezeDays: number;
-  label: string;
-  restDays: number;
-  sickDays: number;
-  weekEnd: string;
-  weekStart: string;
 }
 
 export interface WeeklyReviewListItem {
@@ -95,6 +70,11 @@ export interface WeeklyReview {
   weekEnd: string;
   weekStart: string;
 }
+
+export type WeeklyReviewTrendPoint = Pick<
+  WeeklyReview,
+  "completionRate" | "focusMinutes" | "label" | "weekStart"
+>;
 
 export interface WeeklyReviewOverview {
   availableWeeks: WeeklyReviewListItem[];

@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 
-import type { PersistedFocusTimerState } from "@/renderer/features/focus/focus.types";
-import { msUntil } from "@/shared/domain/date-time";
+import { getRemainingMs } from "@/renderer/features/focus/lib/focus-timer-state";
+import { useFocusStore } from "@/renderer/features/focus/state/focus-store";
+import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 
-export function useFocusTimerNow(timerState: PersistedFocusTimerState) {
+/** The timer state with a remaining time that counts down every second. */
+export function useFocusTimerNow(): PersistedFocusTimerState {
+  const timerState = useFocusStore((store) => store.timerState);
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -15,7 +18,5 @@ export function useFocusTimerNow(timerState: PersistedFocusTimerState) {
     return () => window.clearInterval(interval);
   }, [timerState.status, timerState.endsAt]);
 
-  return timerState.status === "running" && timerState.endsAt
-    ? { ...timerState, remainingMs: msUntil(timerState.endsAt, now) }
-    : timerState;
+  return { ...timerState, remainingMs: getRemainingMs(timerState, now) };
 }

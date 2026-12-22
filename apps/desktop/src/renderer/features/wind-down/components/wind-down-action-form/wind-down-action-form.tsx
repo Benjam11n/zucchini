@@ -3,52 +3,36 @@ import { useState } from "react";
 
 import { Button } from "@/renderer/shared/components/ui/button";
 import { Input } from "@/renderer/shared/components/ui/input";
-
-interface WindDownActionFormProps {
-  onCreateAction: (name: string) => Promise<boolean>;
-}
+import type { RunTodayCommand } from "@/shared/contracts/ipc/app-command-registry";
 
 export function WindDownActionForm({
-  onCreateAction,
-}: WindDownActionFormProps) {
-  const [newActionName, setNewActionName] = useState("");
-  const [isCreatingAction, setIsCreatingAction] = useState(false);
-
-  const handleCreateAction = async () => {
-    const name = newActionName.trim();
-    if (!name || isCreatingAction) {
-      return;
-    }
-
-    setIsCreatingAction(true);
-    const didCreate = await onCreateAction(name);
-
-    if (didCreate) {
-      setNewActionName("");
-    }
-
-    setIsCreatingAction(false);
-  };
+  onCommand,
+}: {
+  onCommand: RunTodayCommand;
+}) {
+  const [name, setName] = useState("");
 
   return (
     <form
       className="flex flex-col gap-3 sm:flex-row"
       onSubmit={async (event) => {
         event.preventDefault();
-        await handleCreateAction();
+        const isCreated = await onCommand({
+          payload: { name: name.trim() },
+          type: "windDown.createAction",
+        });
+        if (isCreated) {
+          setName("");
+        }
       }}
     >
       <Input
-        onChange={(event) => {
-          setNewActionName(event.currentTarget.value);
-        }}
+        aria-label="New wind down action"
+        onChange={(event) => setName(event.currentTarget.value)}
         placeholder="Read a book..."
-        value={newActionName}
+        value={name}
       />
-      <Button
-        disabled={isCreatingAction || newActionName.trim().length === 0}
-        type="submit"
-      >
+      <Button disabled={name.trim() === ""} type="submit">
         <Plus className="size-4" />
         Add action
       </Button>

@@ -1,4 +1,5 @@
-import type { z, ZodType } from "zod";
+import { z } from "zod";
+import type { ZodType } from "zod";
 
 import type { FocusSession } from "@/shared/domain/focus-session";
 import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
@@ -14,115 +15,53 @@ import type { TodayState } from "@/shared/read-models/today-state";
 import {
   focusSessionListPayloadSchema,
   historyDayPayloadSchema,
-  historySummaryMonthPayloadSchema,
   historyYearPayloadSchema,
   optionalInsightsPayloadSchema,
   optionalLimitPayloadSchema,
   weeklyReviewPayloadSchema,
 } from "./app-schemas";
 
-interface PayloadQueryDefinition<TPayloadSchema extends ZodType, TResult> {
-  payloadSchema: TPayloadSchema;
-  result?: TResult;
+interface AppQueryResults {
+  "focusSession.list": FocusSession[];
+  "focusTimer.getState": PersistedFocusTimerState | null;
+  "habit.list": Habit[];
+  "history.getDay": HistoryDay;
+  "history.summary": HistorySummaryDay[];
+  "history.summaryYear": HistorySummaryDay[];
+  "history.years": number[];
+  "insights.dashboard": InsightsDashboard;
+  "today.get": TodayState;
+  "weeklyReview.get": WeeklyReview;
+  "weeklyReview.overview": WeeklyReviewOverview;
 }
 
-interface EmptyQueryDefinition<TResult> {
-  payloadSchema: null;
-  result?: TResult;
-}
+export const appQuerySchemas = {
+  "focusSession.list": focusSessionListPayloadSchema,
+  "focusTimer.getState": z.undefined(),
+  "habit.list": z.undefined(),
+  "history.getDay": historyDayPayloadSchema,
+  "history.summary": optionalLimitPayloadSchema,
+  "history.summaryYear": historyYearPayloadSchema,
+  "history.years": z.undefined(),
+  "insights.dashboard": optionalInsightsPayloadSchema,
+  "today.get": z.undefined(),
+  "weeklyReview.get": weeklyReviewPayloadSchema,
+  "weeklyReview.overview": z.undefined(),
+} satisfies Record<keyof AppQueryResults, ZodType>;
 
-type QueryDefinition =
-  | PayloadQueryDefinition<ZodType, unknown>
-  | EmptyQueryDefinition<unknown>;
-
-function query<TPayloadSchema extends ZodType, TResult>(
-  payloadSchema: TPayloadSchema
-): PayloadQueryDefinition<TPayloadSchema, TResult> {
-  return { payloadSchema };
-}
-
-function emptyQuery<TResult>(): EmptyQueryDefinition<TResult> {
-  return { payloadSchema: null };
-}
-
-export const appQueryRegistry = {
-  "focusSession.list": query<
-    typeof focusSessionListPayloadSchema,
-    FocusSession[]
-  >(focusSessionListPayloadSchema),
-  "focusTimer.getState": emptyQuery<PersistedFocusTimerState | null>(),
-  "habit.list": emptyQuery<Habit[]>(),
-  "history.getDay": query<typeof historyDayPayloadSchema, HistoryDay>(
-    historyDayPayloadSchema
-  ),
-  "history.summary": query<
-    typeof optionalLimitPayloadSchema,
-    HistorySummaryDay[]
-  >(optionalLimitPayloadSchema),
-  "history.summaryMonth": query<
-    typeof historySummaryMonthPayloadSchema,
-    HistorySummaryDay[]
-  >(historySummaryMonthPayloadSchema),
-  "history.summaryYear": query<
-    typeof historyYearPayloadSchema,
-    HistorySummaryDay[]
-  >(historyYearPayloadSchema),
-  "history.years": emptyQuery<number[]>(),
-  "insights.dashboard": query<
-    typeof optionalInsightsPayloadSchema,
-    InsightsDashboard
-  >(optionalInsightsPayloadSchema),
-  "today.get": emptyQuery<TodayState>(),
-  "weeklyReview.get": query<typeof weeklyReviewPayloadSchema, WeeklyReview>(
-    weeklyReviewPayloadSchema
-  ),
-  "weeklyReview.overview": emptyQuery<WeeklyReviewOverview>(),
-} as const satisfies Record<string, QueryDefinition>;
-
-type AppQueryRegistry = typeof appQueryRegistry;
-
-export type AppQueryType = Extract<keyof AppQueryRegistry, string>;
-
-type PayloadForDefinition<TDefinition> =
-  TDefinition extends PayloadQueryDefinition<infer TPayloadSchema, unknown>
-    ? z.infer<TPayloadSchema>
-    : never;
-
-type QueryPayload<TDefinition> = Exclude<
-  PayloadForDefinition<TDefinition>,
-  undefined
+type AppQueryType = keyof AppQueryResults;
+type AppQueryPayload<T extends AppQueryType> = z.infer<
+  (typeof appQuerySchemas)[T]
 >;
 
-type QueryForType<TType extends AppQueryType> =
-  AppQueryRegistry[TType] extends PayloadQueryDefinition<ZodType, unknown>
-    ? undefined extends PayloadForDefinition<AppQueryRegistry[TType]>
-      ? {
-          payload?: QueryPayload<AppQueryRegistry[TType]> | undefined;
-          type: TType;
-        }
-      : {
-          payload: PayloadForDefinition<AppQueryRegistry[TType]>;
-          type: TType;
-        }
-    : { type: TType };
-
 export type AppQuery = {
-  [TType in AppQueryType]: QueryForType<TType>;
+  [T in AppQueryType]: undefined extends AppQueryPayload<T>
+    ? { payload?: AppQueryPayload<T>; type: T }
+    : { payload: AppQueryPayload<T>; type: T };
 }[AppQueryType];
 
-export type ResultForAppQueryType<TType extends AppQueryType> =
-  AppQueryRegistry[TType] extends
-    | EmptyQueryDefinition<infer TResult>
-    | PayloadQueryDefinition<ZodType, infer TResult>
-    ? TResult
-    : never;
-
-export type AppQueryResult = ResultForAppQueryType<AppQueryType>;
+export type ResultForAppQueryType<T extends AppQueryType> = AppQueryResults[T];
 
 export type ResultForAppQuery<Q extends AppQuery> = ResultForAppQueryType<
   Q["type"]
 >;
-
-export function isAppQueryType(type: string): type is AppQueryType {
-  return Object.hasOwn(appQueryRegistry, type);
-}

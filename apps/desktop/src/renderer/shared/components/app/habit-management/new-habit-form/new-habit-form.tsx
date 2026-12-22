@@ -1,59 +1,28 @@
-import { useForm } from "@tanstack/react-form";
-import { m } from "framer-motion";
-import { ChevronDown, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { microTransition } from "@/renderer/shared/animation/motion";
-import { getHabitNameError } from "@/renderer/shared/components/app/habit-management/lib/habit-name-validation";
+import { HabitOptionsFields } from "@/renderer/shared/components/app/habit-management/habit-options-fields/habit-options-fields";
 import { Button } from "@/renderer/shared/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/renderer/shared/components/ui/collapsible";
 import { Input } from "@/renderer/shared/components/ui/input";
 import { Label } from "@/renderer/shared/components/ui/label";
-import { cn } from "@/renderer/shared/lib/class-names";
+import { useTemporaryState } from "@/renderer/shared/hooks/use-temporary-state";
+import type { RunTodayCommand } from "@/shared/contracts/ipc/app-command-registry";
 import {
   DEFAULT_HABIT_CATEGORY,
   DEFAULT_HABIT_FREQUENCY,
+  MAX_HABIT_NAME_LENGTH,
   normalizeHabitTargetCount,
-  normalizeHabitWeekdays,
 } from "@/shared/domain/habit";
-import type {
-  HabitCategory,
-  HabitFrequency,
-  HabitWeekday,
-} from "@/shared/domain/habit";
+import type { Habit } from "@/shared/domain/habit";
 
-import { HabitCategorySelector } from "../habit-category-selector/habit-category-selector";
-import { HabitFrequencySelector } from "../habit-frequency-selector/habit-frequency-selector";
-import { HabitTargetCountStepper } from "../habit-target-count-stepper/habit-target-count-stepper";
-import { HabitWeekdaySelector } from "../habit-weekday-selector/habit-weekday-selector";
+const FEEDBACK_TIMEOUT_MS = 2200;
 
-const CREATION_FEEDBACK_TIMEOUT_MS = 2200;
+type HabitDraft = Pick<
+  Habit,
+  "category" | "frequency" | "name" | "selectedWeekdays" | "targetCount"
+>;
 
-interface NewHabitFormValues {
-  category: HabitCategory;
-  frequency: HabitFrequency;
-  name: string;
-  selectedWeekdays: HabitWeekday[] | null;
-  targetCount: number;
-}
-
-interface NewHabitFormProps {
-  actions: {
-    createHabit: (
-      name: string,
-      category: HabitCategory,
-      frequency: HabitFrequency,
-      selectedWeekdays?: HabitWeekday[] | null,
-      targetCount?: number | null
-    ) => Promise<void>;
-  };
-}
-
-const defaultValues: NewHabitFormValues = {
+const EMPTY_DRAFT: HabitDraft = {
   category: DEFAULT_HABIT_CATEGORY,
   frequency: DEFAULT_HABIT_FREQUENCY,
   name: "",
@@ -61,267 +30,78 @@ const defaultValues: NewHabitFormValues = {
   targetCount: 1,
 };
 
-export function NewHabitForm({ actions }: NewHabitFormProps) {
+export function NewHabitForm({ onCommand }: { onCommand: RunTodayCommand }) {
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const [creationFeedback, setCreationFeedback] = useState<string | null>(null);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
-  const form = useForm({
-    defaultValues,
-    onSubmit: async ({ value }) => {
-      const trimmedName = value.name.trim();
-      const nextNameError = getHabitNameError(trimmedName);
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [addedName, setAddedName] =
+    useTemporaryState<string>(FEEDBACK_TIMEOUT_MS);
+  const name = draft.name.trim();
 
-      if (nextNameError) {
-        setNameError(nextNameError);
-        return;
-      }
+  const change = (patch: Partial<HabitDraft>) =>
+    setDraft((current) => ({ ...current, ...patch }));
 
-      await actions.createHabit(
-        trimmedName,
-        value.category,
-        value.frequency,
-        value.frequency === "daily"
-          ? normalizeHabitWeekdays(value.selectedWeekdays)
-          : null,
-        value.frequency === "daily" ? 1 : value.targetCount
-      );
-
-      form.reset();
-      setNameError(null);
-      setCreationFeedback(`Added "${trimmedName}".`);
-      nameInputRef.current?.focus();
-    },
-  });
-
-  useEffect(() => {
-    nameInputRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (!creationFeedback) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      setCreationFeedback(null);
-    }, CREATION_FEEDBACK_TIMEOUT_MS);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [creationFeedback]);
+  useEffect(() => nameInputRef.current?.focus(), []);
 
   return (
-    <m.div
-      className="grid w-full gap-3 self-start rounded-xl border border-border/70 bg-card/95 p-4 shadow-[0_16px_32px_-28px_rgba(15,23,42,0.9)] backdrop-blur"
-      layout
-      transition={microTransition}
+    <form
+      className="grid gap-3 rounded-xl border border-border/70 bg-card p-4"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const isCreated = await onCommand({
+          payload: { ...draft, name },
+          type: "habit.create",
+        });
+        if (isCreated) {
+          setDraft(EMPTY_DRAFT);
+          setAddedName(name);
+          nameInputRef.current?.focus();
+        }
+      }}
     >
-      <Collapsible open={isAdvancedOpen} onOpenChange={setIsAdvancedOpen}>
-        <form
-          className="grid gap-3"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            await form.handleSubmit();
-          }}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <p className="text-sm font-medium">Add a habit</p>
-            <CollapsibleTrigger asChild>
-              <Button size="sm" type="button" variant="ghost">
-                More options
-                <ChevronDown
-                  className={cn(
-                    "size-4 transition-transform",
-                    isAdvancedOpen && "rotate-180"
-                  )}
-                />
-              </Button>
-            </CollapsibleTrigger>
-          </div>
+      <Label
+        className="text-xs font-medium text-muted-foreground"
+        htmlFor="new-habit"
+      >
+        Name
+      </Label>
+      <div className="flex gap-3">
+        <Input
+          className="h-10"
+          id="new-habit"
+          maxLength={MAX_HABIT_NAME_LENGTH}
+          onChange={(event) => change({ name: event.target.value })}
+          placeholder="Eat zucchini..."
+          ref={nameInputRef}
+          value={draft.name}
+        />
+        <Button className="h-10 px-4" disabled={name === ""} type="submit">
+          <Plus className="size-4" />
+          Add habit
+        </Button>
+      </div>
 
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-            <form.Field name="name">
-              {(field) => (
-                <>
-                  <div className="grid gap-2">
-                    <Label
-                      className="text-xs font-medium text-muted-foreground"
-                      htmlFor="new-habit"
-                    >
-                      Name
-                    </Label>
-                    <Input
-                      aria-describedby={
-                        nameError ? "new-habit-name-error" : undefined
-                      }
-                      aria-invalid={nameError ? "true" : undefined}
-                      ref={nameInputRef}
-                      className="h-10"
-                      id="new-habit"
-                      onBlur={field.handleBlur}
-                      onChange={(event) => {
-                        const nextValue = event.target.value;
-                        field.handleChange(nextValue);
-                        setNameError(getHabitNameError(nextValue.trim()));
-                        if (creationFeedback) {
-                          setCreationFeedback(null);
-                        }
-                      }}
-                      placeholder="Eat zucchini..."
-                      required
-                      type="text"
-                      value={field.state.value}
-                    />
-                    {nameError ? (
-                      <p
-                        className="text-xs font-medium text-destructive"
-                        id="new-habit-name-error"
-                      >
-                        {nameError}
-                      </p>
-                    ) : null}
-                  </div>
-                  <form.Subscribe>
-                    {(state) => (
-                      <Button
-                        className="h-10 px-4"
-                        disabled={
-                          state.isSubmitting ||
-                          state.values.name.trim().length === 0 ||
-                          Boolean(getHabitNameError(state.values.name.trim()))
-                        }
-                        type="submit"
-                      >
-                        <Plus className="size-4" />
-                        Add habit
-                      </Button>
-                    )}
-                  </form.Subscribe>
-                </>
-              )}
-            </form.Field>
-          </div>
+      <HabitOptionsFields
+        onCategoryChange={(category) => change({ category })}
+        onFrequencyChange={(frequency) =>
+          change({
+            frequency,
+            selectedWeekdays: null,
+            targetCount: normalizeHabitTargetCount(
+              frequency,
+              draft.targetCount
+            ),
+          })
+        }
+        onTargetCountChange={(targetCount) => change({ targetCount })}
+        onWeekdaysChange={(selectedWeekdays) => change({ selectedWeekdays })}
+        options={draft}
+      />
 
-          <form.Subscribe>
-            {(state) => (
-              <>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <form.Field name="category">
-                    {(field) => (
-                      <div className="grid gap-2">
-                        <Label className="text-xs font-medium text-muted-foreground">
-                          Category
-                        </Label>
-                        <HabitCategorySelector
-                          className="gap-1.5"
-                          compact
-                          name="new-habit-category"
-                          onChange={field.handleChange}
-                          selectedCategory={field.state.value}
-                        />
-                      </div>
-                    )}
-                  </form.Field>
-
-                  <form.Field name="frequency">
-                    {(field) => (
-                      <div className="grid gap-2">
-                        <Label className="text-xs font-medium text-muted-foreground">
-                          Frequency
-                        </Label>
-                        <HabitFrequencySelector
-                          className="gap-1.5"
-                          compact
-                          name="new-habit-frequency"
-                          onChange={(value) => {
-                            field.handleChange(value);
-                            form.setFieldValue(
-                              "selectedWeekdays",
-                              value === "daily"
-                                ? state.values.selectedWeekdays
-                                : null
-                            );
-                            form.setFieldValue(
-                              "targetCount",
-                              normalizeHabitTargetCount(
-                                value,
-                                state.values.targetCount
-                              )
-                            );
-                          }}
-                          selectedFrequency={field.state.value}
-                        />
-                      </div>
-                    )}
-                  </form.Field>
-                </div>
-
-                {creationFeedback ? (
-                  <output
-                    aria-live="polite"
-                    className="text-xs font-medium text-primary"
-                  >
-                    {creationFeedback}
-                  </output>
-                ) : null}
-
-                <CollapsibleContent className="grid gap-3 border-t border-border/60 pt-3">
-                  <div className="grid gap-3 md:grid-cols-2">
-                    {state.values.frequency === "daily" ? (
-                      <form.Field name="selectedWeekdays">
-                        {(field) => (
-                          <div className="grid gap-2">
-                            <Label className="text-xs font-medium text-muted-foreground">
-                              Applies on
-                            </Label>
-                            <HabitWeekdaySelector
-                              className="gap-1.5"
-                              compact
-                              name="new-habit-weekdays"
-                              onChange={field.handleChange}
-                              selectedWeekdays={field.state.value}
-                            />
-                          </div>
-                        )}
-                      </form.Field>
-                    ) : (
-                      <form.Field name="targetCount">
-                        {(field) => (
-                          <div className="grid gap-2">
-                            <Label className="text-xs font-medium text-muted-foreground">
-                              Goal
-                            </Label>
-                            <HabitTargetCountStepper
-                              compact
-                              frequency={
-                                state.values.frequency as Exclude<
-                                  HabitFrequency,
-                                  "daily"
-                                >
-                              }
-                              onChange={(value) => {
-                                field.handleChange(
-                                  normalizeHabitTargetCount(
-                                    state.values.frequency,
-                                    value
-                                  )
-                                );
-                              }}
-                              value={field.state.value}
-                            />
-                          </div>
-                        )}
-                      </form.Field>
-                    )}
-                  </div>
-                </CollapsibleContent>
-              </>
-            )}
-          </form.Subscribe>
-        </form>
-      </Collapsible>
-    </m.div>
+      {addedName ? (
+        <output className="text-xs font-medium text-primary">
+          Added &quot;{addedName}&quot;.
+        </output>
+      ) : null}
+    </form>
   );
 }

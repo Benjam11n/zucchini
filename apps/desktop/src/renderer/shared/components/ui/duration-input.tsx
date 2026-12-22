@@ -1,196 +1,92 @@
-import { useRef, useState } from "react";
-import type { FocusEvent } from "react";
+import { useState } from "react";
 
-import { normalizeDurationInputValue } from "@/renderer/shared/components/ui/duration-input-utils";
 import { cn } from "@/renderer/shared/lib/class-names";
 
-function sanitizeDurationPart(value: string): string {
-  return value.replaceAll(/\D/gu, "").slice(0, 2);
+const MAX_SECONDS = 60 * 60;
+
+interface DurationInputProps {
+  className?: string;
+  id?: string;
+  inputClassName?: string;
+  /** Names the inputs: "<label> minutes" and "<label> seconds". */
+  label: string;
+  onCommit: (valueSeconds: number) => void;
+  valueSeconds: number;
 }
 
-function padDurationPart(value: number): string {
-  return value.toString().padStart(2, "0");
-}
-
-function splitDurationSeconds(totalSeconds: number): {
-  minutes: number;
-  seconds: number;
-} {
-  const safeSeconds = Math.max(0, Math.min(60 * 60, totalSeconds));
-
+function splitSeconds(totalSeconds: number) {
   return {
-    minutes: Math.floor(safeSeconds / 60),
-    seconds: safeSeconds % 60,
+    minutes: String(Math.floor(totalSeconds / 60)).padStart(2, "0"),
+    seconds: String(totalSeconds % 60).padStart(2, "0"),
   };
 }
 
+/** Edits a duration as MM:SS, and reports it when the focus leaves. */
 export function DurationInput({
   className,
-  disabled = false,
+  id,
   inputClassName,
-  maxSeconds = 60 * 60,
-  minSeconds = 1,
-  minuteInputClassName,
-  minuteWrapperClassName,
-  minuteAriaLabel,
-  minuteInputId,
+  label,
   onCommit,
-  onDraftChange,
-  secondAriaLabel,
-  secondInputClassName,
-  secondInputId,
-  secondWrapperClassName,
-  separatorClassName,
   valueSeconds,
-}: {
-  className?: string;
-  disabled?: boolean;
-  inputClassName?: string;
-  maxSeconds?: number;
-  minSeconds?: number;
-  minuteInputClassName?: string;
-  minuteWrapperClassName?: string;
-  minuteAriaLabel: string;
-  minuteInputId?: string;
-  onCommit: (valueSeconds: number) => void;
-  onDraftChange?: (draft: {
-    minutesInput: string;
-    secondsInput: string;
-  }) => void;
-  secondAriaLabel: string;
-  secondInputClassName?: string;
-  secondInputId?: string;
-  secondWrapperClassName?: string;
-  separatorClassName?: string;
-  valueSeconds: number;
-}) {
-  const durationParts = splitDurationSeconds(valueSeconds);
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const [draft, setDraft] = useState(() => ({
-    minutesInput: padDurationPart(durationParts.minutes),
-    secondsInput: padDurationPart(durationParts.seconds),
-    sourceSeconds: valueSeconds,
-  }));
-  const activeDraft =
-    draft.sourceSeconds === valueSeconds
-      ? draft
-      : {
-          minutesInput: padDurationPart(durationParts.minutes),
-          secondsInput: padDurationPart(durationParts.seconds),
-          sourceSeconds: valueSeconds,
-        };
-  const { minutesInput, secondsInput } = activeDraft;
+}: DurationInputProps) {
+  const [draft, setDraft] = useState<ReturnType<typeof splitSeconds> | null>(
+    null
+  );
+  const parts = draft ?? splitSeconds(valueSeconds);
 
-  const commitValue = () => {
-    const normalizedSeconds = normalizeDurationInputValue(
-      minutesInput,
-      secondsInput,
-      minSeconds,
-      maxSeconds
+  const commit = () => {
+    setDraft(null);
+    if (!parts.minutes || !parts.seconds) {
+      return;
+    }
+
+    const nextSeconds = Math.min(
+      MAX_SECONDS,
+      Math.max(
+        1,
+        Number(parts.minutes) * 60 + Math.min(59, Number(parts.seconds))
+      )
     );
-
-    if (normalizedSeconds === null) {
-      setDraft({
-        minutesInput: padDurationPart(durationParts.minutes),
-        secondsInput: padDurationPart(durationParts.seconds),
-        sourceSeconds: valueSeconds,
-      });
-      return;
-    }
-
-    const normalizedParts = splitDurationSeconds(normalizedSeconds);
-    setDraft({
-      minutesInput: padDurationPart(normalizedParts.minutes),
-      secondsInput: padDurationPart(normalizedParts.seconds),
-      sourceSeconds: normalizedSeconds,
-    });
-
-    if (normalizedSeconds !== valueSeconds) {
-      onCommit(normalizedSeconds);
+    if (nextSeconds !== valueSeconds) {
+      onCommit(nextSeconds);
     }
   };
 
-  const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
-    const nextFocusedElement = event.relatedTarget;
-    if (
-      nextFocusedElement instanceof HTMLElement &&
-      wrapperRef.current?.contains(nextFocusedElement)
-    ) {
-      return;
-    }
-
-    commitValue();
-  };
+  const renderInput = (part: "minutes" | "seconds") => (
+    <input
+      aria-label={`${label} ${part}`}
+      className={cn("text-center tabular-nums outline-none", inputClassName)}
+      id={part === "minutes" ? id : undefined}
+      inputMode="numeric"
+      onChange={(event) =>
+        setDraft({
+          ...parts,
+          [part]: event.currentTarget.value.replaceAll(/\D/gu, "").slice(0, 2),
+        })
+      }
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.currentTarget.blur();
+        }
+      }}
+      value={parts[part]}
+    />
+  );
 
   return (
-    <div ref={wrapperRef} className={cn("flex items-center gap-2", className)}>
-      <div className={minuteWrapperClassName}>
-        <input
-          aria-label={minuteAriaLabel}
-          className={cn(inputClassName, minuteInputClassName)}
-          disabled={disabled}
-          id={minuteInputId}
-          inputMode="numeric"
-          onBlur={handleBlur}
-          onChange={(event) => {
-            const nextMinutesInput = sanitizeDurationPart(
-              event.currentTarget.value
-            );
-            setDraft({
-              ...activeDraft,
-              minutesInput: nextMinutesInput,
-            });
-            onDraftChange?.({
-              minutesInput: nextMinutesInput,
-              secondsInput,
-            });
-          }}
-          onFocus={(event) => {
-            event.currentTarget.select();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              commitValue();
-              event.currentTarget.blur();
-            }
-          }}
-          value={minutesInput}
-        />
-      </div>
-      <span className={separatorClassName}>:</span>
-      <div className={secondWrapperClassName}>
-        <input
-          aria-label={secondAriaLabel}
-          className={cn(inputClassName, secondInputClassName)}
-          disabled={disabled}
-          id={secondInputId}
-          inputMode="numeric"
-          onBlur={handleBlur}
-          onChange={(event) => {
-            const nextSecondsInput = sanitizeDurationPart(
-              event.currentTarget.value
-            );
-            setDraft({
-              ...activeDraft,
-              secondsInput: nextSecondsInput,
-            });
-            onDraftChange?.({
-              minutesInput,
-              secondsInput: nextSecondsInput,
-            });
-          }}
-          onFocus={(event) => {
-            event.currentTarget.select();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              commitValue();
-              event.currentTarget.blur();
-            }
-          }}
-          value={secondsInput}
-        />
-      </div>
+    <div
+      className={cn("flex items-center gap-2", className)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          commit();
+        }
+      }}
+    >
+      {renderInput("minutes")}
+      <span>:</span>
+      {renderInput("seconds")}
     </div>
   );
 }

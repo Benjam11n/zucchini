@@ -6,8 +6,6 @@ import { DatabaseError } from "@/main/ports/database-error";
 import { APP_IPC_CHANNELS } from "@/shared/contracts/ipc/app-channels";
 import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 import { FOCUS_TIMER_SHORTCUT_DEFAULTS } from "@/shared/domain/keyboard-shortcuts";
-import { createDefaultAppSettings } from "@/shared/domain/settings";
-import type { AppSettings } from "@/shared/domain/settings";
 
 import { registerIpcHandlers } from "./handlers";
 
@@ -52,86 +50,9 @@ vi.mock<typeof NotificationsModule>(
   })
 );
 
-const defaultSettings: AppSettings = {
-  ...createDefaultAppSettings("Asia/Singapore"),
-  resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
-  toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
-};
-
-/* oxlint-disable eslint/sort-keys */
 function createService() {
-  const focusTimerState: PersistedFocusTimerState = {
-    breakVariant: null,
-    completedFocusCycles: 0,
-    cycleId: null,
-    endsAt: null,
-    focusDurationMs: 1500 * 1000,
-    lastCompletedBreak: null,
-    lastUpdatedAt: "2026-03-08T09:00:00.000Z",
-    phase: "focus",
-    remainingMs: 1500 * 1000,
-    startedAt: null,
-    status: "idle",
-    timerSessionId: null,
-  };
-
-  return {
-    archiveFocusQuotaGoal: vi.fn(),
-    archiveHabit: vi.fn(),
-    createHabit: vi.fn(),
-    createWindDownAction: vi.fn(),
-    decrementHabitProgress: vi.fn(),
-    deleteWindDownAction: vi.fn(),
-    execute: vi.fn(),
-    getFocusSessions: vi.fn(() => []),
-    getHabits: vi.fn(() => []),
-    getHistory: vi.fn(() => []),
-    getHistoryDay: vi.fn(),
-    getHistoryForYear: vi.fn(() => []),
-    getHistorySummary: vi.fn(() => []),
-    getHistorySummaryForMonth: vi.fn(() => []),
-    getHistorySummaryForYear: vi.fn(() => []),
-    getHistoryYears: vi.fn(() => []),
-    getInsightsDashboard: vi.fn(),
-    getPersistedFocusTimerState: vi.fn(() => focusTimerState),
-    getReminderRuntimeState: vi.fn(),
-    getTodayState: vi.fn(() => {
-      throw new Error("boom");
-    }),
-    getWindDownRuntimeState: vi.fn(),
-    getWeeklyReview: vi.fn(),
-    getWeeklyReviewOverview: vi.fn(() => ({
-      availableWeeks: [],
-      latestReview: null,
-      trend: [],
-    })),
-    incrementHabitProgress: vi.fn(),
-    initialize: vi.fn(),
-    pauseHabit: vi.fn(),
-    recordFocusSession: vi.fn(),
-    read: vi.fn(),
-    renameHabit: vi.fn(),
-    renameWindDownAction: vi.fn(),
-    reorderHabits: vi.fn(),
-    resumeHabit: vi.fn(),
-    savePersistedFocusTimerState: vi.fn((state) => state),
-    saveReminderRuntimeState: vi.fn(),
-    saveWindDownRuntimeState: vi.fn(),
-    setDayStatus: vi.fn(),
-    toggleHabitCarryover: vi.fn(),
-    toggleHabit: vi.fn(),
-    toggleWindDownAction: vi.fn(),
-    unarchiveFocusQuotaGoal: vi.fn(),
-    unarchiveHabit: vi.fn(),
-    upsertFocusQuotaGoal: vi.fn(),
-    updateHabitCategory: vi.fn(),
-    updateHabitFrequency: vi.fn(),
-    updateHabitTargetCount: vi.fn(),
-    updateHabitWeekdays: vi.fn(),
-    updateSettings: vi.fn(() => defaultSettings),
-  };
+  return { execute: vi.fn(), read: vi.fn() };
 }
-/* oxlint-enable eslint/sort-keys */
 
 function createFocusTimerCoordinator() {
   return {
@@ -163,16 +84,17 @@ function createRegisterOptions(
       },
     })),
     onChooseBackupForRestore: vi.fn(() => Promise.resolve(null)),
-    onClearData: vi.fn(() => Promise.resolve(true)),
+    onClearData: vi.fn(() => true),
     onExportBackup: vi.fn(() => Promise.resolve(null)),
     onExportCsvData: vi.fn(() => Promise.resolve(null)),
-    onGetLatestAutoBackupRestorePreview: vi.fn(() => Promise.resolve(null)),
+    onGetLatestAutoBackupRestorePreview: vi.fn(() => null),
     onOpenAutoBackupFolder: vi.fn(() => Promise.resolve("/tmp/Backups")),
     onOpenDataFolder: vi.fn(() => Promise.resolve("/tmp/zucchini")),
     onResizeFocusWidget: vi.fn(),
     onRestoreBackup: vi.fn(() => Promise.resolve(true)),
     onSettingsChanged: vi.fn(),
     onShowFocusWidget: vi.fn(),
+    onWindDownChanged: vi.fn(),
     service: createService(),
     ...overrides,
   };
@@ -593,7 +515,7 @@ describe("registerIpcHandlers()", () => {
 
   it("routes the clear data action to the provided callback", async () => {
     resetHandlers();
-    const onClearData = vi.fn(() => Promise.resolve(true));
+    const onClearData = vi.fn(() => true);
 
     registerIpcHandlers(
       createRegisterOptions({
@@ -647,9 +569,7 @@ describe("registerIpcHandlers()", () => {
       sizeBytes: 2048,
       source: "auto" as const,
     };
-    const onGetLatestAutoBackupRestorePreview = vi.fn(() =>
-      Promise.resolve(preview)
-    );
+    const onGetLatestAutoBackupRestorePreview = vi.fn(() => preview);
 
     registerIpcHandlers(
       createRegisterOptions({

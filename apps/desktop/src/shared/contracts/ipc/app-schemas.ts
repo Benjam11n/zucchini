@@ -1,15 +1,9 @@
 import { z } from "zod";
 
-import {
-  getFocusQuotaTargetMinutesBounds,
-  isValidFocusQuotaTargetMinutes,
-} from "@/shared/domain/goal";
+import { FOCUS_QUOTA_MINUTES_RANGE } from "@/shared/domain/goal";
+import type { GoalFrequency } from "@/shared/domain/goal";
 import { INSIGHTS_RANGE_OPTIONS } from "@/shared/domain/insights";
 import { dateKeySchema } from "@/shared/domain/schemas/date";
-import {
-  focusQuotaTargetMinutesSchema,
-  goalFrequencySchema,
-} from "@/shared/domain/schemas/goal";
 import {
   habitCategorySchema,
   habitFrequencySchema,
@@ -22,7 +16,6 @@ import {
 
 const historyLimitSchema = z.number().int().min(1).max(366).optional();
 const historyYearSchema = z.number().int().min(1970).max(9999);
-const historyMonthSchema = z.number().int().min(1).max(12);
 const focusSessionLimitSchema = z.number().int().min(1).max(100).optional();
 export const focusTimerCycleIdSchema = z.string().trim().min(1).max(120);
 export const focusTimerInstanceIdSchema = z.string().trim().min(1).max(120);
@@ -68,25 +61,19 @@ export const updateHabitFrequencyPayloadSchema = z.strictObject({
   targetCount: habitTargetCountSchema.nullable().optional(),
 });
 
-export const focusQuotaGoalUpsertPayloadSchema = z
-  .strictObject({
-    frequency: goalFrequencySchema,
-    targetMinutes: focusQuotaTargetMinutesSchema,
-  })
-  .superRefine((payload, context) => {
-    if (
-      isValidFocusQuotaTargetMinutes(payload.frequency, payload.targetMinutes)
-    ) {
-      return;
-    }
-
-    const { max, min } = getFocusQuotaTargetMinutesBounds(payload.frequency);
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: `Focus quota target minutes for ${payload.frequency} goals must be between ${min.toLocaleString()} and ${max.toLocaleString()} minutes.`,
-      path: ["targetMinutes"],
-    });
+function focusQuotaGoalSchema<F extends GoalFrequency>(frequency: F) {
+  const { max, min } = FOCUS_QUOTA_MINUTES_RANGE[frequency];
+  const error = `Focus quota target minutes for ${frequency} goals must be between ${min} and ${max.toLocaleString("en-US")} minutes.`;
+  return z.strictObject({
+    frequency: z.literal(frequency),
+    targetMinutes: z.number().int().min(min, { error }).max(max, { error }),
   });
+}
+
+export const focusQuotaGoalUpsertPayloadSchema = z.discriminatedUnion(
+  "frequency",
+  [focusQuotaGoalSchema("weekly"), focusQuotaGoalSchema("monthly")]
+);
 
 export const renameHabitPayloadSchema = z.strictObject({
   habitId: habitIdSchema,
@@ -151,11 +138,6 @@ export const optionalInsightsPayloadSchema = z
   .optional();
 
 export const historyYearPayloadSchema = z.strictObject({
-  year: historyYearSchema,
-});
-
-export const historySummaryMonthPayloadSchema = z.strictObject({
-  month: historyMonthSchema,
   year: historyYearSchema,
 });
 

@@ -1,146 +1,96 @@
-import type { PersistedFocusTimerState } from "@/renderer/features/focus/focus.types";
 import {
-  createCompletedFocusSessionInput,
-  createIdleFocusTimerState,
   createRunningBreakTimerState,
-  createRunningFocusTimerState,
-  getCompletedFocusCyclesAfterBreak,
-  getPomodoroFocusDurationMs,
+  finishBreakFocusTimerState,
+  getFocusDurationMs,
 } from "@/renderer/features/focus/lib/focus-timer-state";
-import { MS_PER_SECOND } from "@/renderer/shared/lib/time";
-import { msUntil, toIsoTimestamp } from "@/shared/domain/date-time";
+import { toDateKey } from "@/shared/domain/date-key";
 import type { CreateFocusSessionInput } from "@/shared/domain/focus-session";
+import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 import type { PomodoroTimerSettings } from "@/shared/domain/settings";
 
-export interface TimerNotification {
-  body: string;
-  title: string;
+interface FocusTimerTransition {
+  /** Set when a focus block ended. */
+  completedCycle?: { id: string; session: CreateFocusSessionInput };
+  nextState: PersistedFocusTimerState;
+  notification: { body: string; title: string };
 }
 
-type FocusTimerTickTransition =
-  | { kind: "unchanged" }
-  | {
-      cycleCompletionId: string;
-      focusSessionInput: CreateFocusSessionInput | null;
-      kind: "focusCompleted";
-      nextState: PersistedFocusTimerState;
-      notification: TimerNotification;
-    }
-  | {
-      kind: "breakCompleted";
-      nextState: PersistedFocusTimerState;
-      notification: TimerNotification;
-    };
-
-function getCycleCompletionId(timerState: PersistedFocusTimerState): string {
-  return timerState.cycleId ?? timerState.startedAt ?? timerState.endsAt ?? "0";
-}
-
-function getFocusCompleteNotification(
-  shouldStartLongBreak: boolean
-): TimerNotification {
-  return shouldStartLongBreak
-    ? {
-        body: "Time for a long break.",
-        title: "Focus set complete",
-      }
-    : {
-        body: "Time for a short break.",
-        title: "Focus complete",
-      };
-}
-
-function getBreakCompleteNotification(isLongBreak: boolean): TimerNotification {
-  return isLongBreak
-    ? {
-        body: "Pomodoro set finished.",
-        title: "Long break complete",
-      }
-    : {
-        body: "Back to focused work.",
-        title: "Break complete",
-      };
-}
-
+/** Returns what follows once the running phase is over, or null before that. */
 export function resolveFocusTimerTick(
-  currentState: PersistedFocusTimerState,
+  timerState: PersistedFocusTimerState,
   settings: PomodoroTimerSettings,
   now: Date
-): FocusTimerTickTransition {
-  if (currentState.status !== "running" || !currentState.endsAt) {
-    return { kind: "unchanged" };
+): FocusTimerTransition | null {
+  const { cycleId, endsAt, focusDurationMs, startedAt, timerSessionId } =
+    timerState;
+
+  if (
+    timerState.status !== "running" ||
+    !endsAt ||
+    Date.parse(endsAt) > now.getTime()
+  ) {
+    return null;
   }
 
-  const remainingMs = msUntil(currentState.endsAt, now);
-
-  if (remainingMs > 0) {
-    return { kind: "unchanged" };
-  }
-
-  if (currentState.phase === "focus") {
-    if (!currentState.startedAt) {
-      return { kind: "unchanged" };
-    }
-
-    const completedFocusCycles = currentState.completedFocusCycles + 1;
-    const shouldStartLongBreak =
-      completedFocusCycles >= settings.focusCyclesBeforeLongBreak;
-    const { timerSessionId } = currentState;
+  if (timerState.phase === "break") {
+    const isLongBreak = timerState.breakVariant === "long";
+    const nextState = finishBreakFocusTimerState(
+      timerState,
+      getFocusDurationMs(settings),
+      now
+    );
 
     return {
-      cycleCompletionId: getCycleCompletionId(currentState),
-      focusSessionInput: timerSessionId
-        ? createCompletedFocusSessionInput(
-            currentState.startedAt,
-            currentState.endsAt,
-            currentState.focusDurationMs,
-            timerSessionId
-          )
-        : null,
-      kind: "focusCompleted",
-      nextState: createRunningBreakTimerState({
-        breakDurationMs:
-          (shouldStartLongBreak
-            ? settings.focusLongBreakSeconds
-            : settings.focusShortBreakSeconds) * MS_PER_SECOND,
-        breakVariant: shouldStartLongBreak ? "long" : "short",
-        completedFocusCycles,
-        focusDurationMs: currentState.focusDurationMs,
-        now,
-        timerSessionId,
-      }),
-      notification: getFocusCompleteNotification(shouldStartLongBreak),
+      nextState:
+        isLongBreak && timerSessionId
+          ? {
+              ...nextState,
+              lastCompletedBreak: {
+                completedAt: now.toISOString(),
+                timerSessionId,
+                variant: "long",
+              },
+            }
+          : nextState,
+      notification: isLongBreak
+        ? { body: "Pomodoro set finished.", title: "Long break complete" }
+        : { body: "Back to focused work.", title: "Break complete" },
     };
   }
 
-  const nextCompletedFocusCycles = getCompletedFocusCyclesAfterBreak(
-    currentState.breakVariant,
-    currentState.completedFocusCycles
-  );
-  const nextFocusDurationMs = getPomodoroFocusDurationMs(settings);
-  const isLongBreak = currentState.breakVariant === "long";
+  if (!cycleId || !startedAt || !timerSessionId) {
+    return null;
+  }
+
+  const completedFocusCycles = timerState.completedFocusCycles + 1;
+  const isLongBreak =
+    completedFocusCycles >= settings.focusCyclesBeforeLongBreak;
 
   return {
-    kind: "breakCompleted",
-    nextState: isLongBreak
-      ? createIdleFocusTimerState(
-          now,
-          nextFocusDurationMs,
-          nextCompletedFocusCycles,
-          currentState.timerSessionId
-            ? {
-                completedAt: toIsoTimestamp(now),
-                timerSessionId: currentState.timerSessionId,
-                variant: "long",
-              }
-            : null
-        )
-      : createRunningFocusTimerState(
-          now,
-          nextFocusDurationMs,
-          nextCompletedFocusCycles,
-          currentState.timerSessionId
-        ),
-    notification: getBreakCompleteNotification(isLongBreak),
+    completedCycle: {
+      id: cycleId,
+      session: {
+        completedAt: endsAt,
+        completedDate: toDateKey(new Date(endsAt)),
+        durationSeconds: focusDurationMs / 1000,
+        entryKind: "completed",
+        startedAt,
+        timerSessionId,
+      },
+    },
+    nextState: createRunningBreakTimerState({
+      breakDurationMs:
+        (isLongBreak
+          ? settings.focusLongBreakSeconds
+          : settings.focusShortBreakSeconds) * 1000,
+      breakVariant: isLongBreak ? "long" : "short",
+      completedFocusCycles,
+      focusDurationMs,
+      now,
+      timerSessionId,
+    }),
+    notification: isLongBreak
+      ? { body: "Time for a long break.", title: "Focus set complete" }
+      : { body: "Time for a short break.", title: "Focus complete" },
   };
 }

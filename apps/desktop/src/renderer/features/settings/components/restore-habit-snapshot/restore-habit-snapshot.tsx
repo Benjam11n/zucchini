@@ -1,6 +1,6 @@
 import { toRestoreSnapshotHabit } from "@/renderer/features/settings/lib/data-management-format";
-import { getHabitCategoryPresentation } from "@/renderer/shared/components/app/habit-category/lib/presentation";
 import { getHabitCadenceSummary } from "@/renderer/shared/components/app/habit-management/lib/habit-cadence-summary";
+import { useHabitCategoryPreferences } from "@/renderer/shared/providers/habit-category-preferences";
 import type { BackupRestorePreview } from "@/shared/contracts/api/desktop-api";
 
 interface RestoreHabitSnapshotProps {
@@ -8,6 +8,8 @@ interface RestoreHabitSnapshotProps {
 }
 
 export function RestoreHabitSnapshot({ preview }: RestoreHabitSnapshotProps) {
+  const categoryPreferences = useHabitCategoryPreferences();
+
   if (preview.habits.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border/70 px-4 py-4 text-center text-sm text-muted-foreground">
@@ -31,7 +33,7 @@ export function RestoreHabitSnapshot({ preview }: RestoreHabitSnapshotProps) {
       <div className="grid max-h-40 gap-1 overflow-y-auto pr-1">
         {preview.habits.map((habitPreview) => {
           const habit = toRestoreSnapshotHabit(habitPreview);
-          const presentation = getHabitCategoryPresentation(habit.category);
+          const presentation = categoryPreferences[habit.category];
 
           return (
             <div

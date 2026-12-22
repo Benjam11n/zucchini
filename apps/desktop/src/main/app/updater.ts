@@ -1,225 +1,118 @@
-/**
- * Auto-update logic for `electron-updater`.
- *
- * Manages the update lifecycle: checking for updates on a schedule,
- * downloading, and installing. Registers IPC handlers so the renderer
- * can trigger actions and receive state change broadcasts. Respects
- * platform support mode (development, disabled, production).
- */
-import { APP_UPDATER_CHANNELS } from "@/shared/contracts/app-updater";
-import type {
-  AppUpdateState,
-  SerializedAppUpdaterIpcError,
-} from "@/shared/contracts/app-updater";
+import type { AppUpdater } from "electron-updater";
 
-import type { AutoUpdaterPort, LoggerPort } from "./ports";
+import type { Logger } from "@/main/app/logger";
+import { APP_UPDATER_CHANNELS } from "@/shared/contracts/app-updater";
+import type { AppUpdateState } from "@/shared/contracts/app-updater";
+import type { AppIpcResponse } from "@/shared/contracts/ipc/app-errors";
 
 const UPDATE_CHECK_DELAY_MS = 15_000;
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const SAFE_UPDATE_ERROR_MESSAGE =
-  "Zucchini could not complete the update action.";
+const UPDATE_ERROR_MESSAGE = "Zucchini could not complete the update action.";
 
-export type AppUpdateSupportMode = "development" | "disabled" | "production";
-
-interface ProgressInfo {
-  percent: number;
-}
-
-interface UpdateInfo {
-  version: string;
-}
-
-type TimerHandle = ReturnType<typeof globalThis.setTimeout>;
-type ScheduleFn = (handler: () => void, delayMs: number) => TimerHandle;
-type MaybePromise<T> = Promise<T> | T;
-
-type IpcHandlerResult = AppUpdateState | undefined;
-
-interface RegisterAppUpdaterOptions {
-  broadcastState: (state: AppUpdateState) => void;
-  currentVersion: string;
-  handleIpc: (
-    channel: string,
-    handler: () => MaybePromise<IpcHandlerResult>
-  ) => void;
-  log: LoggerPort;
-  markQuitting: () => void;
-  scheduleInterval: ScheduleFn;
-  scheduleTimeout: ScheduleFn;
-  supportMode: AppUpdateSupportMode;
-  updater: AutoUpdaterPort;
-}
-
-export interface AppUpdaterController {
-  getState: () => AppUpdateState;
-  start: () => void;
-}
-
-function noopStart(): void {
-  // Updates are intentionally disabled in unsupported environments.
-}
-
-function createInitialState(
-  currentVersion: string,
-  supportMode: AppUpdateSupportMode
-): AppUpdateState {
-  return {
-    availableVersion: null,
-    currentVersion,
-    errorMessage: null,
-    progressPercent: null,
-    status: supportMode === "disabled" ? "unavailable" : "idle",
-  };
-}
-
-function toRoundedProgress(percent: number): number {
-  return Math.min(100, Math.max(0, Math.round(percent)));
-}
-
-function toErrorMessage(): string {
-  return SAFE_UPDATE_ERROR_MESSAGE;
-}
-
-function toDownloadedErrorState(state: AppUpdateState): AppUpdateState {
-  return {
-    ...state,
-    errorMessage: toErrorMessage(),
-    progressPercent: 100,
-    status: "downloaded",
-  };
-}
-
-function isPrereleaseVersion(version: string): boolean {
-  return version.includes("-");
-}
+type AppUpdateSupportMode = "development" | "disabled" | "production";
 
 export function resolveAppUpdateSupportMode({
   appIsPackaged,
-  hasDevConfigFile,
   hasConfigFile,
+  hasDevConfigFile,
   platform,
 }: {
   appIsPackaged: boolean;
-  hasDevConfigFile: boolean;
   hasConfigFile: boolean;
+  hasDevConfigFile: boolean;
   platform: NodeJS.Platform;
 }): AppUpdateSupportMode {
   if (platform !== "win32") {
     return "disabled";
   }
 
-  if (appIsPackaged && hasConfigFile) {
-    return "production";
+  if (appIsPackaged) {
+    return hasConfigFile ? "production" : "disabled";
   }
 
-  if (!appIsPackaged && hasDevConfigFile) {
-    return "development";
-  }
-
-  return "disabled";
+  return hasDevConfigFile ? "development" : "disabled";
 }
 
-export function serializeAppUpdaterIpcError(): SerializedAppUpdaterIpcError {
-  return {
-    code: "UPDATE_ERROR",
-    message: SAFE_UPDATE_ERROR_MESSAGE,
-  };
-}
-
+/** Registers the updater IPC handlers and starts checking for updates. */
 export function registerAppUpdater({
   broadcastState,
   currentVersion,
-  handleIpc,
+  ipcMain,
   log,
   markQuitting,
-  scheduleInterval,
-  scheduleTimeout,
   supportMode,
   updater,
-}: RegisterAppUpdaterOptions): AppUpdaterController {
-  const supportsAutoUpdates = supportMode !== "disabled";
-  let isCheckingForUpdates = false;
-  let state = createInitialState(currentVersion, supportMode);
+}: {
+  broadcastState: (state: AppUpdateState) => void;
+  currentVersion: string;
+  ipcMain: Pick<Electron.IpcMain, "handle">;
+  log: Logger;
+  markQuitting: () => void;
+  supportMode: AppUpdateSupportMode;
+  updater: AppUpdater;
+}): void {
+  const isSupported = supportMode !== "disabled";
+  let state: AppUpdateState = {
+    availableVersion: null,
+    currentVersion,
+    errorMessage: null,
+    progressPercent: null,
+    status: isSupported ? "idle" : "unavailable",
+  };
 
-  function setState(
-    nextState:
-      | AppUpdateState
-      | ((currentState: AppUpdateState) => AppUpdateState)
-  ): void {
-    state = typeof nextState === "function" ? nextState(state) : nextState;
+  /** Error message and progress are reset unless the update sets them. */
+  function setState(update: Partial<AppUpdateState>): void {
+    state = { ...state, errorMessage: null, progressPercent: null, ...update };
     broadcastState(state);
   }
 
+  function showError(): void {
+    if (state.availableVersion === null) {
+      setState({ status: "idle" });
+    } else if (state.status === "downloaded") {
+      setState({ errorMessage: UPDATE_ERROR_MESSAGE, progressPercent: 100 });
+    } else {
+      setState({ errorMessage: UPDATE_ERROR_MESSAGE, status: "error" });
+    }
+  }
+
   async function checkForUpdates(): Promise<void> {
-    if (
-      !supportsAutoUpdates ||
-      isCheckingForUpdates ||
-      state.status === "available" ||
-      state.status === "checking" ||
-      state.status === "downloaded" ||
-      state.status === "downloading" ||
-      state.status === "error"
-    ) {
+    if (state.status !== "idle") {
       return;
     }
 
-    isCheckingForUpdates = true;
+    setState({ status: "checking" });
     try {
       await updater.checkForUpdates();
     } catch (error) {
       log.error("Failed to check for updates.", error);
-
-      if (state.availableVersion === null) {
-        setState((currentState) => ({
-          ...currentState,
-          errorMessage: null,
-          progressPercent: null,
-          status: "idle",
-        }));
-      } else {
-        setState((currentState) => ({
-          ...currentState,
-          errorMessage: toErrorMessage(),
-          progressPercent: null,
-          status: "error",
-        }));
-      }
-    } finally {
-      isCheckingForUpdates = false;
+      showError();
     }
   }
 
-  handleIpc(APP_UPDATER_CHANNELS.getState, () => state);
-  handleIpc(
-    APP_UPDATER_CHANNELS.checkForUpdates,
-    async (): Promise<IpcHandlerResult> => {
-      if (
-        !supportsAutoUpdates ||
-        state.status === "available" ||
-        state.status === "downloaded" ||
-        state.status === "downloading"
-      ) {
-        return;
+  function handle<T>(channel: string, handler: () => Promise<T> | T): void {
+    ipcMain.handle(channel, async (): Promise<AppIpcResponse<T>> => {
+      try {
+        return { data: await handler(), ok: true };
+      } catch (error) {
+        log.error("App updater IPC failed.", error);
+        return {
+          error: { code: "UPDATE_ERROR", message: UPDATE_ERROR_MESSAGE },
+          ok: false,
+        };
       }
+    });
+  }
 
-      await checkForUpdates();
-    }
-  );
-  handleIpc(
-    APP_UPDATER_CHANNELS.downloadUpdate,
-    async (): Promise<IpcHandlerResult> => {
-      if (
-        !supportsAutoUpdates ||
-        (state.status !== "available" && state.status !== "error")
-      ) {
-        return;
-      }
-
+  handle(APP_UPDATER_CHANNELS.getState, () => state);
+  handle(APP_UPDATER_CHANNELS.checkForUpdates, checkForUpdates);
+  handle(APP_UPDATER_CHANNELS.downloadUpdate, async () => {
+    if (state.status === "available" || state.status === "error") {
       await updater.downloadUpdate();
     }
-  );
-  handleIpc(APP_UPDATER_CHANNELS.installUpdate, (): IpcHandlerResult => {
-    if (!supportsAutoUpdates || state.status !== "downloaded") {
+  });
+  handle(APP_UPDATER_CHANNELS.installUpdate, () => {
+    if (state.status !== "downloaded") {
       return;
     }
 
@@ -227,109 +120,42 @@ export function registerAppUpdater({
       markQuitting();
       updater.quitAndInstall(false, true);
     } catch (error) {
-      log.error("Failed to install the downloaded update.", error);
-      setState(toDownloadedErrorState(state));
+      showError();
       throw error;
     }
   });
 
-  if (!supportsAutoUpdates) {
-    return {
-      getState: () => state,
-      start: noopStart,
-    };
+  if (!isSupported) {
+    return;
   }
 
   updater.autoDownload = false;
   updater.autoInstallOnAppQuit = false;
-  updater.allowPrerelease = isPrereleaseVersion(currentVersion);
+  updater.allowPrerelease = currentVersion.includes("-");
   updater.forceDevUpdateConfig = supportMode === "development";
   updater.logger = log;
 
-  updater.on("checking-for-update", () => {
-    setState((currentState) => ({
-      ...currentState,
-      errorMessage: null,
-      progressPercent: null,
-      status: "checking",
-    }));
+  updater.on("update-available", ({ version }) => {
+    setState({ availableVersion: version, status: "available" });
   });
-  updater.on("update-available", (info) => {
-    const nextInfo = info as UpdateInfo;
-
+  updater.on("download-progress", ({ percent }) => {
+    setState({ progressPercent: Math.round(percent), status: "downloading" });
+  });
+  updater.on("update-downloaded", ({ version }) => {
     setState({
-      availableVersion: nextInfo.version,
-      currentVersion,
-      errorMessage: null,
-      progressPercent: null,
-      status: "available",
-    });
-  });
-  updater.on("download-progress", (progress) => {
-    const nextProgress = progress as ProgressInfo;
-
-    setState((currentState) => ({
-      ...currentState,
-      errorMessage: null,
-      progressPercent: toRoundedProgress(nextProgress.percent),
-      status: "downloading",
-    }));
-  });
-  updater.on("update-downloaded", (info) => {
-    const nextInfo = info as UpdateInfo;
-
-    setState({
-      availableVersion: nextInfo.version,
-      currentVersion,
-      errorMessage: null,
+      availableVersion: version,
       progressPercent: 100,
       status: "downloaded",
     });
   });
   updater.on("update-not-available", () => {
-    setState({
-      availableVersion: null,
-      currentVersion,
-      errorMessage: null,
-      progressPercent: null,
-      status: "idle",
-    });
+    setState({ availableVersion: null, status: "idle" });
   });
   updater.on("error", (error) => {
     log.error("Auto-updater emitted an error.", error);
-
-    if (state.availableVersion === null) {
-      setState((currentState) => ({
-        ...currentState,
-        errorMessage: null,
-        progressPercent: null,
-        status: "idle",
-      }));
-      return;
-    }
-
-    if (state.status === "downloaded") {
-      setState(toDownloadedErrorState(state));
-      return;
-    }
-
-    setState((currentState) => ({
-      ...currentState,
-      errorMessage: toErrorMessage(),
-      progressPercent: null,
-      status: "error",
-    }));
+    showError();
   });
 
-  return {
-    getState: () => state,
-    start: () => {
-      scheduleTimeout(() => {
-        checkForUpdates();
-      }, UPDATE_CHECK_DELAY_MS);
-      scheduleInterval(() => {
-        checkForUpdates();
-      }, UPDATE_CHECK_INTERVAL_MS);
-    },
-  };
+  setTimeout(checkForUpdates, UPDATE_CHECK_DELAY_MS);
+  setInterval(checkForUpdates, UPDATE_CHECK_INTERVAL_MS);
 }

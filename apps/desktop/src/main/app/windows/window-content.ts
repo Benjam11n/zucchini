@@ -3,34 +3,9 @@ import { pathToFileURL } from "node:url";
 
 import type { BrowserWindow } from "electron";
 
-interface LoadWindowContentOptions {
-  appIsPackaged: boolean;
-  errorMessage: string;
-  search?: string;
-  window: BrowserWindow;
-}
-
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 
-function parseTrustedDevServerUrl(devServerUrl: string): URL | null {
-  try {
-    const url = new URL(devServerUrl);
-    if (
-      url.protocol !== "http:" ||
-      !url.port ||
-      !LOOPBACK_HOSTS.has(url.hostname)
-    ) {
-      return null;
-    }
-
-    url.hash = "";
-    url.search = "";
-    return url;
-  } catch {
-    return null;
-  }
-}
-
+/** Only a plain loopback server may replace the packaged app content. */
 export function getTrustedDevServerUrl({
   appIsPackaged,
   devServerUrl = process.env["VITE_DEV_SERVER_URL"],
@@ -38,16 +13,22 @@ export function getTrustedDevServerUrl({
   appIsPackaged: boolean;
   devServerUrl?: string;
 }): URL | null {
-  if (appIsPackaged || !devServerUrl) {
+  const url = appIsPackaged || !devServerUrl ? null : URL.parse(devServerUrl);
+  if (
+    url?.protocol !== "http:" ||
+    !url.port ||
+    !LOOPBACK_HOSTS.has(url.hostname)
+  ) {
     return null;
   }
 
-  return parseTrustedDevServerUrl(devServerUrl);
+  url.hash = "";
+  url.search = "";
+  return url;
 }
 
 export function getProductionAppUrl(search = ""): string {
-  const appIndexPath = path.join(__dirname, "../dist/index.html");
-  const appUrl = pathToFileURL(appIndexPath);
+  const appUrl = pathToFileURL(path.join(__dirname, "../dist/index.html"));
   appUrl.search = search;
   return appUrl.toString();
 }
@@ -60,29 +41,27 @@ export function getWindowContentUrl({
   search?: string;
 }): string {
   const devServerUrl = getTrustedDevServerUrl({ appIsPackaged });
-
-  if (devServerUrl) {
-    devServerUrl.search = search;
-    return devServerUrl.toString();
+  if (!devServerUrl) {
+    return getProductionAppUrl(search);
   }
 
-  return getProductionAppUrl(search);
+  devServerUrl.search = search;
+  return devServerUrl.toString();
 }
 
 export async function loadWindowContent({
   appIsPackaged,
-  errorMessage,
   search,
   window,
-}: LoadWindowContentOptions): Promise<void> {
+}: {
+  appIsPackaged: boolean;
+  search: string;
+  window: BrowserWindow;
+}): Promise<void> {
+  const url = getWindowContentUrl({ appIsPackaged, search });
   try {
-    await window.loadURL(
-      getWindowContentUrl({
-        appIsPackaged,
-        ...(search === undefined ? {} : { search }),
-      })
-    );
+    await window.loadURL(url);
   } catch (error) {
-    console.error(errorMessage, error);
+    console.error(`Failed to load ${url}.`, error);
   }
 }

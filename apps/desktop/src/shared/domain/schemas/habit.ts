@@ -1,10 +1,7 @@
 import { z } from "zod";
 
-import {
-  isValidHabitCategoryColor,
-  isValidHabitCategoryIcon,
-  isValidHabitCategoryLabel,
-} from "@/shared/domain/settings";
+import { MAX_HABIT_NAME_LENGTH } from "@/shared/domain/habit";
+import { HABIT_CATEGORY_ICON_VALUES } from "@/shared/domain/settings";
 
 export const habitIdSchema = z.number().int().positive();
 
@@ -12,7 +9,10 @@ export const habitNameSchema = z
   .string()
   .trim()
   .min(1, "Habit names cannot be empty.")
-  .max(120, "Habit names must be 120 characters or fewer.");
+  .max(
+    MAX_HABIT_NAME_LENGTH,
+    `Habit names must be ${MAX_HABIT_NAME_LENGTH} characters or fewer.`
+  );
 
 export const habitCategorySchema = z.enum([
   "nutrition",
@@ -20,16 +20,20 @@ export const habitCategorySchema = z.enum([
   "fitness",
 ]);
 
+const categoryLabelError =
+  "Category labels must be between 1 and 24 characters.";
 const habitCategoryMetadataSchema = z.strictObject({
-  color: z.string().refine(isValidHabitCategoryColor, {
-    message: "Category colors must use #RRGGBB format.",
+  color: z.string().regex(/^#[0-9a-f]{6}$/iu, {
+    error: "Category colors must use #RRGGBB format.",
   }),
-  icon: z.string().refine(isValidHabitCategoryIcon, {
-    message: "Category icons must use a supported icon id.",
+  icon: z.enum(HABIT_CATEGORY_ICON_VALUES, {
+    error: "Category icons must use a supported icon id.",
   }),
-  label: z.string().refine(isValidHabitCategoryLabel, {
-    message: "Category labels must be between 1 and 24 characters.",
-  }),
+  label: z
+    .string()
+    .trim()
+    .min(1, { error: categoryLabelError })
+    .max(24, { error: categoryLabelError }),
 });
 
 export const habitCategoryPreferencesSchema = z.strictObject({
@@ -55,24 +59,12 @@ const habitWeekdaySchema = z.union([
 export const habitWeekdaysSchema = z
   .array(habitWeekdaySchema)
   .max(7)
-  .superRefine((weekdays, context) => {
-    if (new Set(weekdays).size !== weekdays.length) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Habit weekdays cannot contain duplicates.",
-      });
-    }
+  .refine((weekdays) => new Set(weekdays).size === weekdays.length, {
+    error: "Habit weekdays cannot contain duplicates.",
   });
 
 export const reorderHabitIdsSchema = z
   .array(habitIdSchema)
-  .superRefine((habitIds, context) => {
-    const uniqueHabitIds = new Set(habitIds);
-
-    if (uniqueHabitIds.size !== habitIds.length) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Habit reorder payload cannot contain duplicate ids.",
-      });
-    }
+  .refine((habitIds) => new Set(habitIds).size === habitIds.length, {
+    error: "Habit reorder payload cannot contain duplicate ids.",
   });

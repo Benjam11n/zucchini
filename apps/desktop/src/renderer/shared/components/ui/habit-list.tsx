@@ -1,4 +1,3 @@
-import { AnimatePresence, LazyMotion, domAnimation, m } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -10,83 +9,58 @@ import {
   CardTitle,
 } from "@/renderer/shared/components/ui/card";
 import { Progress } from "@/renderer/shared/components/ui/progress";
-import { cn } from "@/renderer/shared/lib/class-names";
 
 interface HabitListCardProps {
-  title: string;
-  icon?: LucideIcon;
-  description?: ReactNode;
-  headerActions?: ReactNode;
-  progressValue?: number;
-  progressLabel?: ReactNode;
   children: ReactNode;
+  completedCount: number;
+  description?: string;
+  headerActions?: ReactNode;
+  icon: LucideIcon;
+  /** From 0 to 1. Defaults to the share of items that are complete. */
+  progress?: number;
+  title: string;
+  totalCount: number;
 }
 
 export function HabitListCard({
-  title,
-  icon: Icon,
+  children,
+  completedCount,
   description,
   headerActions,
-  progressValue,
-  progressLabel,
-  children,
+  icon: Icon,
+  title,
+  totalCount,
+  progress = completedCount / totalCount,
 }: HabitListCardProps) {
   return (
-    <LazyMotion features={domAnimation}>
-      <Card>
-        <CardHeader className="min-w-0 gap-2 pb-4">
-          <div className="flex min-w-0 items-start justify-between gap-3">
-            <div className="grid min-w-0 gap-1">
-              <div className="flex min-w-0 items-center gap-2">
-                {Icon && <Icon className="size-5 text-primary" />}
-                <CardTitle className="min-w-0 truncate text-base font-medium">
-                  {title}
-                </CardTitle>
-              </div>
-              {description && (
-                <CardDescription className="text-sm">
-                  {description}
-                </CardDescription>
-              )}
-            </div>
-            {headerActions || progressLabel ? (
-              <div className="flex shrink-0 flex-col items-end gap-2">
-                {headerActions}
-                {progressLabel && (
-                  <AnimatePresence initial={false} mode="popLayout">
-                    <m.span
-                      key={String(progressLabel)}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="text-xs text-muted-foreground tabular-nums"
-                      exit={{ opacity: 0, y: -8 }}
-                      initial={{ opacity: 0, y: 8 }}
-                      transition={{ duration: 0.15 }}
-                    >
-                      {progressLabel}
-                    </m.span>
-                  </AnimatePresence>
-                )}
-              </div>
+    <Card>
+      <CardHeader className="min-w-0 gap-2 pb-4">
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <div className="grid min-w-0 gap-1">
+            <CardTitle className="flex min-w-0 items-center gap-2 text-base font-medium">
+              <Icon className="size-5 shrink-0 text-primary" />
+              <span className="truncate">{title}</span>
+            </CardTitle>
+            {description ? (
+              <CardDescription>{description}</CardDescription>
             ) : null}
           </div>
-          {progressValue !== undefined && (
-            <Progress className="h-1 mt-1" value={progressValue} />
-          )}
-        </CardHeader>
-        <CardContent className="grid gap-6 pt-1">{children}</CardContent>
-      </Card>
-    </LazyMotion>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            {headerActions}
+            {totalCount > 0 ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {completedCount}/{totalCount}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        {totalCount > 0 ? (
+          <Progress className="mt-1 h-1" value={Math.round(progress * 100)} />
+        ) : null}
+      </CardHeader>
+      <CardContent className="grid gap-6 pt-1">{children}</CardContent>
+    </Card>
   );
-}
-
-export function HabitListRows({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return <div className={cn("grid gap-px", className)}>{children}</div>;
 }
 
 export function HabitListEmptyState({
@@ -103,9 +77,3 @@ export function HabitListEmptyState({
     </div>
   );
 }
-
-export function HabitListItemActions({ children }: { children: ReactNode }) {
-  return <div className="flex items-center gap-1">{children}</div>;
-}
-
-export { HabitListItem } from "./habit-list-item";

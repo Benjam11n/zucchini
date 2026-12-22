@@ -27,138 +27,75 @@ import {
   windDownActionIdPayloadSchema,
 } from "./app-schemas";
 
-interface CommandDefinition<TPayloadSchema extends ZodType, TResult> {
-  payloadSchema: TPayloadSchema;
-  result?: TResult;
+export const appCommandSchemas = {
+  "focusQuotaGoal.archive": focusQuotaGoalIdPayloadSchema,
+  "focusQuotaGoal.unarchive": focusQuotaGoalIdPayloadSchema,
+  "focusQuotaGoal.upsert": focusQuotaGoalUpsertPayloadSchema,
+  "focusSession.record": createFocusSessionInputSchema,
+  "focusTimer.saveState": persistedFocusTimerStateSchema,
+  "habit.archive": habitIdPayloadSchema,
+  "habit.create": createHabitPayloadSchema,
+  "habit.decrementProgress": habitIdPayloadSchema,
+  "habit.incrementProgress": habitIdPayloadSchema,
+  "habit.pause": habitIdPayloadSchema,
+  "habit.rename": renameHabitPayloadSchema,
+  "habit.reorder": reorderHabitPayloadSchema,
+  "habit.resume": habitIdPayloadSchema,
+  "habit.toggle": habitIdPayloadSchema,
+  "habit.unarchive": habitIdPayloadSchema,
+  "habit.updateCategory": updateHabitCategoryPayloadSchema,
+  "habit.updateFrequency": updateHabitFrequencyPayloadSchema,
+  "habit.updateTargetCount": updateHabitTargetCountPayloadSchema,
+  "habit.updateWeekdays": updateHabitWeekdaysPayloadSchema,
+  "settings.update": appSettingsSchema,
+  "today.setDayStatus": setDayStatusPayloadSchema,
+  "today.toggleCarryover": toggleCarryoverPayloadSchema,
+  "windDown.createAction": createWindDownActionPayloadSchema,
+  "windDown.deleteAction": windDownActionIdPayloadSchema,
+  "windDown.renameAction": renameWindDownActionPayloadSchema,
+  "windDown.toggleAction": windDownActionIdPayloadSchema,
+} satisfies Record<string, ZodType>;
+
+/** Every command that is not listed here returns the new `TodayState`. */
+interface OtherResults {
+  "focusSession.record": FocusSession;
+  "focusTimer.saveState": PersistedFocusTimerState;
+  "habit.decrementProgress": HabitStatusPatch;
+  "habit.incrementProgress": HabitStatusPatch;
+  "habit.toggle": HabitStatusPatch;
+  "settings.update": AppSettings;
 }
 
-function command<TPayloadSchema extends ZodType, TResult>(
-  payloadSchema: TPayloadSchema
-): CommandDefinition<TPayloadSchema, TResult> {
-  return { payloadSchema };
-}
-
-export const appCommandRegistry = {
-  "focusQuotaGoal.archive": command<
-    typeof focusQuotaGoalIdPayloadSchema,
-    TodayState
-  >(focusQuotaGoalIdPayloadSchema),
-  "focusQuotaGoal.unarchive": command<
-    typeof focusQuotaGoalIdPayloadSchema,
-    TodayState
-  >(focusQuotaGoalIdPayloadSchema),
-  "focusQuotaGoal.upsert": command<
-    typeof focusQuotaGoalUpsertPayloadSchema,
-    TodayState
-  >(focusQuotaGoalUpsertPayloadSchema),
-  "focusSession.record": command<
-    typeof createFocusSessionInputSchema,
-    FocusSession
-  >(createFocusSessionInputSchema),
-  "focusTimer.saveState": command<
-    typeof persistedFocusTimerStateSchema,
-    PersistedFocusTimerState
-  >(persistedFocusTimerStateSchema),
-  "habit.archive": command<typeof habitIdPayloadSchema, TodayState>(
-    habitIdPayloadSchema
-  ),
-  "habit.create": command<typeof createHabitPayloadSchema, TodayState>(
-    createHabitPayloadSchema
-  ),
-  "habit.decrementProgress": command<
-    typeof habitIdPayloadSchema,
-    HabitStatusPatch
-  >(habitIdPayloadSchema),
-  "habit.incrementProgress": command<
-    typeof habitIdPayloadSchema,
-    HabitStatusPatch
-  >(habitIdPayloadSchema),
-  "habit.pause": command<typeof habitIdPayloadSchema, TodayState>(
-    habitIdPayloadSchema
-  ),
-  "habit.rename": command<typeof renameHabitPayloadSchema, TodayState>(
-    renameHabitPayloadSchema
-  ),
-  "habit.reorder": command<typeof reorderHabitPayloadSchema, TodayState>(
-    reorderHabitPayloadSchema
-  ),
-  "habit.resume": command<typeof habitIdPayloadSchema, TodayState>(
-    habitIdPayloadSchema
-  ),
-  "habit.toggle": command<typeof habitIdPayloadSchema, HabitStatusPatch>(
-    habitIdPayloadSchema
-  ),
-  "habit.unarchive": command<typeof habitIdPayloadSchema, TodayState>(
-    habitIdPayloadSchema
-  ),
-  "habit.updateCategory": command<
-    typeof updateHabitCategoryPayloadSchema,
-    TodayState
-  >(updateHabitCategoryPayloadSchema),
-  "habit.updateFrequency": command<
-    typeof updateHabitFrequencyPayloadSchema,
-    TodayState
-  >(updateHabitFrequencyPayloadSchema),
-  "habit.updateTargetCount": command<
-    typeof updateHabitTargetCountPayloadSchema,
-    TodayState
-  >(updateHabitTargetCountPayloadSchema),
-  "habit.updateWeekdays": command<
-    typeof updateHabitWeekdaysPayloadSchema,
-    TodayState
-  >(updateHabitWeekdaysPayloadSchema),
-  "settings.update": command<typeof appSettingsSchema, AppSettings>(
-    appSettingsSchema
-  ),
-  "today.setDayStatus": command<typeof setDayStatusPayloadSchema, TodayState>(
-    setDayStatusPayloadSchema
-  ),
-  "today.toggleCarryover": command<
-    typeof toggleCarryoverPayloadSchema,
-    TodayState
-  >(toggleCarryoverPayloadSchema),
-  "windDown.createAction": command<
-    typeof createWindDownActionPayloadSchema,
-    TodayState
-  >(createWindDownActionPayloadSchema),
-  "windDown.deleteAction": command<
-    typeof windDownActionIdPayloadSchema,
-    TodayState
-  >(windDownActionIdPayloadSchema),
-  "windDown.renameAction": command<
-    typeof renameWindDownActionPayloadSchema,
-    TodayState
-  >(renameWindDownActionPayloadSchema),
-  "windDown.toggleAction": command<
-    typeof windDownActionIdPayloadSchema,
-    TodayState
-  >(windDownActionIdPayloadSchema),
-} as const satisfies Record<string, CommandDefinition<ZodType, unknown>>;
-
-type AppCommandRegistry = typeof appCommandRegistry;
-
-export type AppCommandType = Extract<keyof AppCommandRegistry, string>;
-
-interface CommandForType<TType extends AppCommandType> {
-  payload: z.infer<AppCommandRegistry[TType]["payloadSchema"]>;
-  type: TType;
-}
+type AppCommandType = keyof typeof appCommandSchemas;
 
 export type AppCommand = {
-  [TType in AppCommandType]: CommandForType<TType>;
+  [T in AppCommandType]: {
+    payload: z.infer<(typeof appCommandSchemas)[T]>;
+    type: T;
+  };
 }[AppCommandType];
 
-export type ResultForAppCommandType<TType extends AppCommandType> =
-  AppCommandRegistry[TType] extends CommandDefinition<ZodType, infer TResult>
-    ? TResult
-    : never;
+export type HabitStatusCommand = Extract<
+  AppCommand,
+  {
+    type:
+      | "habit.decrementProgress"
+      | "habit.incrementProgress"
+      | "habit.toggle";
+  }
+>;
 
-export type AppCommandResult = ResultForAppCommandType<AppCommandType>;
+/** The commands that change what the Today page shows. */
+export type TodayCommand =
+  | Exclude<AppCommand, { type: keyof OtherResults }>
+  | HabitStatusCommand;
+
+/** Resolves to false after a failure, which the user has then already seen. */
+export type RunTodayCommand = (command: TodayCommand) => Promise<boolean>;
+
+export type ResultForAppCommandType<T extends AppCommandType> =
+  T extends keyof OtherResults ? OtherResults[T] : TodayState;
 
 export type ResultForAppCommand<C extends AppCommand> = ResultForAppCommandType<
   C["type"]
 >;
-
-export function isAppCommandType(type: string): type is AppCommandType {
-  return Object.hasOwn(appCommandRegistry, type);
-}

@@ -1,44 +1,42 @@
 import { Timer } from "lucide-react";
 
+import { FocusQuotaGoalForm } from "@/renderer/features/settings/components/focus-quota-goal-form/focus-quota-goal-form";
 import { SettingsCardHeader } from "@/renderer/features/settings/components/settings-card-header/settings-card-header";
-import { Button } from "@/renderer/shared/components/ui/button";
 import { Card, CardContent } from "@/renderer/shared/components/ui/card";
-import { useTimedUndo } from "@/renderer/shared/hooks/use-timed-undo";
-import { cn } from "@/renderer/shared/lib/class-names";
-import type {
-  FocusQuotaGoalWithStatus,
-  GoalFrequency,
-} from "@/shared/domain/goal";
-
-import { FocusQuotaGoalsCard } from "../focus-quota-goals-card/focus-quota-goals-card";
-
-const UNDO_TIMEOUT_MS = 5000;
-
-interface ArchivedGoalFeedback {
-  goalFrequencyLabel: string;
-  goalId: number;
-}
+import {
+  UNDO_TIMEOUT_MS,
+  UndoNotice,
+} from "@/renderer/shared/components/ui/undo-notice";
+import type { UndoableAction } from "@/renderer/shared/components/ui/undo-notice";
+import { useTemporaryState } from "@/renderer/shared/hooks/use-temporary-state";
+import type { RunTodayCommand } from "@/shared/contracts/ipc/app-command-registry";
+import type { FocusQuotaGoalWithStatus } from "@/shared/domain/goal";
 
 interface FocusQuotaSettingsCardProps {
   focusQuotaGoals: FocusQuotaGoalWithStatus[];
-  onArchiveFocusQuotaGoal: (goalId: number) => Promise<void>;
-  onUnarchiveFocusQuotaGoal: (goalId: number) => Promise<void>;
-  onUpsertFocusQuotaGoal: (
-    frequency: GoalFrequency,
-    targetMinutes: number
-  ) => Promise<void>;
+  onCommand: RunTodayCommand;
 }
 
 export function FocusQuotaSettingsCard({
   focusQuotaGoals,
-  onArchiveFocusQuotaGoal,
-  onUnarchiveFocusQuotaGoal,
-  onUpsertFocusQuotaGoal,
+  onCommand,
 }: FocusQuotaSettingsCardProps) {
-  const archivedGoalUndo = useTimedUndo<ArchivedGoalFeedback>({
-    isCurrent: (current, next) => current.goalId === next.goalId,
-    timeoutMs: UNDO_TIMEOUT_MS,
-  });
+  const [undoableAction, setUndoableAction] =
+    useTemporaryState<UndoableAction>(UNDO_TIMEOUT_MS);
+
+  const archiveGoal = async ({
+    frequency,
+    id: goalId,
+  }: FocusQuotaGoalWithStatus) => {
+    const payload = { goalId };
+    if (await onCommand({ payload, type: "focusQuotaGoal.archive" })) {
+      setUndoableAction({
+        message: `Archived ${frequency} focus quota.`,
+        undo: () =>
+          void onCommand({ payload, type: "focusQuotaGoal.unarchive" }),
+      });
+    }
+  };
 
   return (
     <Card>
@@ -48,46 +46,35 @@ export function FocusQuotaSettingsCard({
         title="Focus quota"
       />
       <CardContent className="grid gap-3">
-        <FocusQuotaGoalsCard
-          archiveButtonVariant="destructive"
-          focusQuotaGoals={focusQuotaGoals}
-          onArchiveGoal={onArchiveFocusQuotaGoal}
-          onArchiveGoalStart={(goal) => {
-            archivedGoalUndo.show({
-              goalFrequencyLabel:
-                goal.frequency[0]?.toUpperCase() + goal.frequency.slice(1),
-              goalId: goal.id,
-            });
-          }}
-          onSaveGoal={onUpsertFocusQuotaGoal}
-        />
-        {archivedGoalUndo.value ? (
-          <output
-            aria-live="polite"
-            className={cn(
-              "flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-foreground"
-            )}
-          >
-            <span>
-              Archived {archivedGoalUndo.value.goalFrequencyLabel} focus quota.
-            </span>
-            <Button
-              className="h-7 px-2.5 text-[0.7rem]"
-              onClick={async () => {
-                const archivedGoal = archivedGoalUndo.consume();
-                if (!archivedGoal) {
-                  return;
+        <div className="grid gap-4 md:grid-cols-2">
+          {(["weekly", "monthly"] as const).map((frequency) => {
+            const goal = focusQuotaGoals.find(
+              (candidate) => candidate.frequency === frequency
+            );
+            return (
+              <FocusQuotaGoalForm
+                frequency={frequency}
+                key={`${frequency}-${goal?.id}`}
+                onArchive={() => {
+                  if (goal) {
+                    void archiveGoal(goal);
+                  }
+                }}
+                onSave={(targetMinutes) =>
+                  void onCommand({
+                    payload: { frequency, targetMinutes },
+                    type: "focusQuotaGoal.upsert",
+                  })
                 }
-
-                await onUnarchiveFocusQuotaGoal(archivedGoal.goalId);
-              }}
-              type="button"
-              variant="secondary"
-            >
-              Undo
-            </Button>
-          </output>
-        ) : null}
+                targetMinutes={goal?.targetMinutes}
+              />
+            );
+          })}
+        </div>
+        <UndoNotice
+          action={undoableAction}
+          onClose={() => setUndoableAction(null)}
+        />
       </CardContent>
     </Card>
   );

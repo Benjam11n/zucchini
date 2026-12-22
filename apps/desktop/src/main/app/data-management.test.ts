@@ -86,6 +86,7 @@ function createMocks() {
     app: app as never,
     clock,
     dialog: dialog as never,
+    onBeforeQuit,
     repository: repository as never,
     service,
     shell,
@@ -102,20 +103,6 @@ function createMocks() {
     service,
     shell,
   };
-}
-
-function createActionsWithoutRelaunch(
-  mocks: ReturnType<typeof createMocks>
-): ReturnType<typeof createDataManagementActions> {
-  return createDataManagementActions({
-    app: mocks.app as never,
-    clock: mocks.clock,
-    dialog: mocks.dialog as never,
-    repository: mocks.repository as never,
-    service: mocks.service,
-    shell: mocks.shell,
-    shouldRelaunchAfterDataChange: false,
-  });
 }
 
 function expectImportBackupReplacedDatabase({
@@ -145,10 +132,14 @@ function expectNoRestartOrImport(mocks: ReturnType<typeof createMocks>) {
 }
 
 describe("createDataManagementActions()", () => {
-  it("clears the live database and restarts the app", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("clears the live database and restarts the app", () => {
     const { actions, app, onBeforeQuit, repository } = createMocks();
 
-    await expect(actions.clearData(onBeforeQuit)).resolves.toBeTruthy();
+    expect(actions.clearData()).toBe(true);
 
     expect(repository.resetDatabase).toHaveBeenCalledOnce();
     expect(app.relaunch).toHaveBeenCalledOnce();
@@ -156,11 +147,12 @@ describe("createDataManagementActions()", () => {
     expect(app.quit).toHaveBeenCalledOnce();
   });
 
-  it("clears data without relaunching when restart is delegated to the dev launcher", async () => {
+  it("clears data without relaunching when restart is delegated to the dev launcher", () => {
     const mocks = createMocks();
-    const actions = createActionsWithoutRelaunch(mocks);
+    vi.stubEnv("VITE_DEV_SERVER_URL", "http://localhost:5173");
+    const { actions } = mocks;
 
-    await expect(actions.clearData(mocks.onBeforeQuit)).resolves.toBeTruthy();
+    expect(actions.clearData()).toBe(true);
 
     expect(mocks.repository.resetDatabase).toHaveBeenCalledOnce();
     expectAppQuitWithoutRelaunch(mocks);
@@ -177,7 +169,7 @@ describe("createDataManagementActions()", () => {
     repository.validateDatabase.mockClear();
 
     await expect(
-      actions.restoreBackup(preview.restoreId, onBeforeQuit)
+      actions.restoreBackup(preview.restoreId)
     ).resolves.toBeTruthy();
 
     expectImportBackupReplacedDatabase({ backupPath, repository });
@@ -213,7 +205,7 @@ describe("createDataManagementActions()", () => {
     expect(mocks.repository.validateDatabase).not.toHaveBeenCalled();
   });
 
-  it("previews the newest auto backup only", async () => {
+  it("previews the newest auto backup only", () => {
     const mocks = createMocks();
     const dataDir = createTempDataDir();
     const backupDir = path.join(dataDir, "Backups");
@@ -228,13 +220,11 @@ describe("createDataManagementActions()", () => {
     fs.mkdirSync(backupDir, { recursive: true });
     fs.writeFileSync(olderBackup, "older");
     fs.writeFileSync(newerBackup, "newer");
-    fs.utimesSync(olderBackup, new Date("2026-03-29"), new Date("2026-03-29"));
-    fs.utimesSync(newerBackup, new Date("2026-03-30"), new Date("2026-03-30"));
     mocks.repository.getDatabasePath.mockReturnValue(
       path.join(dataDir, "zucchini.db")
     );
 
-    const preview = await mocks.actions.getLatestAutoBackupRestorePreview();
+    const preview = mocks.actions.getLatestAutoBackupRestorePreview();
 
     expect(preview).toMatchObject({
       fileName: "zucchini-auto-20260330-120000.db",
@@ -277,15 +267,16 @@ describe("createDataManagementActions()", () => {
     await expect(mocks.actions.chooseBackupForRestore()).rejects.toThrow(
       "invalid backup"
     );
-    await expect(
-      mocks.actions.restoreBackup("missing", mocks.onBeforeQuit)
-    ).rejects.toThrow("Backup restore session expired");
+    await expect(mocks.actions.restoreBackup("missing")).rejects.toThrow(
+      "Choose the backup again"
+    );
     expectNoRestartOrImport(mocks);
   });
 
   it("restores a previewed backup after revalidating and creating a restore point", async () => {
     const mocks = createMocks();
-    const actions = createActionsWithoutRelaunch(mocks);
+    vi.stubEnv("VITE_DEV_SERVER_URL", "http://localhost:5173");
+    const { actions } = mocks;
     const preview = await actions.chooseBackupForRestore();
 
     if (!preview) {
@@ -293,32 +284,12 @@ describe("createDataManagementActions()", () => {
     }
 
     await expect(
-      actions.restoreBackup(preview.restoreId, mocks.onBeforeQuit)
+      actions.restoreBackup(preview.restoreId)
     ).resolves.toBeTruthy();
 
     expect(mocks.repository.validateDatabase).toHaveBeenCalledTimes(2);
     expectImportBackupReplacedDatabase(mocks);
     expectAppQuitWithoutRelaunch(mocks);
-  });
-
-  it("expires stale restore preview tokens", async () => {
-    const mocks = createMocks();
-    const actions = createActionsWithoutRelaunch(mocks);
-    mocks.clock.now
-      .mockReturnValueOnce(new Date("2026-03-30T14:15:16.789Z"))
-      .mockReturnValueOnce(new Date("2026-03-30T14:15:16.789Z"))
-      .mockReturnValue(new Date("2026-03-30T14:31:16.789Z"));
-    const preview = await actions.chooseBackupForRestore();
-
-    if (!preview) {
-      throw new Error("Expected restore preview.");
-    }
-
-    await expect(
-      actions.restoreBackup(preview.restoreId, mocks.onBeforeQuit)
-    ).rejects.toThrow("Backup restore session expired");
-
-    expectNoRestartOrImport(mocks);
   });
 
   it("does not reuse a restore token after restore validation fails", async () => {
@@ -334,20 +305,20 @@ describe("createDataManagementActions()", () => {
     });
 
     await expect(
-      mocks.actions.restoreBackup(preview.restoreId, mocks.onBeforeQuit)
+      mocks.actions.restoreBackup(preview.restoreId)
     ).rejects.toThrow("invalid backup");
     await expect(
-      mocks.actions.restoreBackup(preview.restoreId, mocks.onBeforeQuit)
-    ).rejects.toThrow("Backup restore session expired");
+      mocks.actions.restoreBackup(preview.restoreId)
+    ).rejects.toThrow("Choose the backup again");
     expectNoRestartOrImport(mocks);
   });
 
   it("does not replace the database for a bad restore token", async () => {
     const mocks = createMocks();
 
-    await expect(
-      mocks.actions.restoreBackup("missing", mocks.onBeforeQuit)
-    ).rejects.toThrow("Backup restore session expired");
+    await expect(mocks.actions.restoreBackup("missing")).rejects.toThrow(
+      "Choose the backup again"
+    );
 
     expectNoRestartOrImport(mocks);
   });

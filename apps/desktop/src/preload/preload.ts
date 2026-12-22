@@ -1,26 +1,9 @@
-/**
- * Electron preload bridge.
- *
- * The preload script is the safe boundary between the renderer and Electron.
- * It exposes a narrow, typed API for app and updater actions without
- * giving React direct access to privileged Electron objects.
- */
 import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 
-import type {
-  FocusTimerShortcutStatus,
-  DesktopApi,
-} from "@/shared/contracts/api/desktop-api";
-import {
-  APP_UPDATER_CHANNELS,
-  AppUpdaterIpcError,
-} from "@/shared/contracts/app-updater";
-import type {
-  AppUpdateState,
-  AppUpdaterApi,
-  AppUpdaterIpcResponse,
-} from "@/shared/contracts/app-updater";
+import type { DesktopApi } from "@/shared/contracts/api/desktop-api";
+import { APP_UPDATER_CHANNELS } from "@/shared/contracts/app-updater";
+import type { AppUpdaterApi } from "@/shared/contracts/app-updater";
 import { APP_IPC_CHANNELS } from "@/shared/contracts/ipc/app-channels";
 import type {
   AppCommand,
@@ -49,39 +32,12 @@ async function invokeDesktop<T>(
   throw new AppIpcError(response.error);
 }
 
-async function invokeUpdater<T>(channel: string): Promise<T> {
-  const response = (await ipcRenderer.invoke(
-    channel
-  )) as AppUpdaterIpcResponse<T>;
-
-  if (response.ok) {
-    return response.data;
-  }
-
-  throw new AppUpdaterIpcError(response.error);
-}
-
 function subscribeToChannel<T>(
   channel: string,
   listener: (payload: T) => void
 ): () => void {
   const handleChannelEvent = (_event: IpcRendererEvent, payload: T) => {
     listener(payload);
-  };
-
-  ipcRenderer.on(channel, handleChannelEvent);
-
-  return () => {
-    ipcRenderer.removeListener(channel, handleChannelEvent);
-  };
-}
-
-function subscribeToChannelWithoutPayload(
-  channel: string,
-  listener: () => void
-): () => void {
-  const handleChannelEvent = () => {
-    listener();
   };
 
   ipcRenderer.on(channel, handleChannelEvent);
@@ -110,9 +66,7 @@ const desktopApi: DesktopApi = {
   getDesktopNotificationStatus: () =>
     invokeDesktop(APP_IPC_CHANNELS.getDesktopNotificationStatus),
   getFocusTimerShortcutStatus: () =>
-    invokeDesktop<FocusTimerShortcutStatus>(
-      APP_IPC_CHANNELS.getFocusTimerShortcutStatus
-    ),
+    invokeDesktop(APP_IPC_CHANNELS.getFocusTimerShortcutStatus),
   getLatestAutoBackupRestorePreview: () =>
     invokeDesktop(APP_IPC_CHANNELS.getLatestAutoBackupRestorePreview),
   onFocusSessionRecorded: (listener) =>
@@ -127,10 +81,7 @@ const desktopApi: DesktopApi = {
   onFocusTimerStateChanged: (listener) =>
     subscribeToChannel(APP_IPC_CHANNELS.focusTimerStateChanged, listener),
   onWindDownNavigationRequested: (listener) =>
-    subscribeToChannelWithoutPayload(
-      APP_IPC_CHANNELS.windDownNavigationRequested,
-      listener
-    ),
+    subscribeToChannel(APP_IPC_CHANNELS.windDownNavigationRequested, listener),
   openAutoBackupFolder: () =>
     invokeDesktop(APP_IPC_CHANNELS.openAutoBackupFolder),
   openDataFolder: () => invokeDesktop(APP_IPC_CHANNELS.openDataFolder),
@@ -148,10 +99,10 @@ const desktopApi: DesktopApi = {
 };
 
 const updaterApi: AppUpdaterApi = {
-  checkForUpdates: () => invokeUpdater(APP_UPDATER_CHANNELS.checkForUpdates),
-  downloadUpdate: () => invokeUpdater(APP_UPDATER_CHANNELS.downloadUpdate),
-  getState: () => invokeUpdater<AppUpdateState>(APP_UPDATER_CHANNELS.getState),
-  installUpdate: () => invokeUpdater(APP_UPDATER_CHANNELS.installUpdate),
+  checkForUpdates: () => invokeDesktop(APP_UPDATER_CHANNELS.checkForUpdates),
+  downloadUpdate: () => invokeDesktop(APP_UPDATER_CHANNELS.downloadUpdate),
+  getState: () => invokeDesktop(APP_UPDATER_CHANNELS.getState),
+  installUpdate: () => invokeDesktop(APP_UPDATER_CHANNELS.installUpdate),
   onStateChange: (listener) =>
     subscribeToChannel(APP_UPDATER_CHANNELS.stateChanged, listener),
 };

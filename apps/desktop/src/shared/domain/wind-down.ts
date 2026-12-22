@@ -1,4 +1,4 @@
-export interface WindDownAction {
+interface WindDownAction {
   createdAt: string;
   id: number;
   name: string;
@@ -16,14 +16,4 @@ export interface WindDownState {
   date: string;
   isComplete: boolean;
   totalCount: number;
-}
-
-export function buildEmptyWindDownState(date: string): WindDownState {
-  return {
-    actions: [],
-    completedCount: 0,
-    date,
-    isComplete: false,
-    totalCount: 0,
-  };
 }

@@ -1,28 +1,16 @@
-/**
- * Fatal error reporting and graceful shutdown.
- *
- * Handles uncaught exceptions and unhandled rejections in the main process.
- * Shows a native error dialog, cleans up runtime resources, and exits the
- * process. Uses Electron's `showErrorBox` for macOS/Windows compatibility.
- */
 import type { App, Dialog } from "electron";
 
-import type { LoggerPort } from "@/main/app/ports";
-
-type FatalErrorAppPort = Pick<App, "exit" | "isReady">;
-type FatalErrorDialogPort = Pick<Dialog, "showErrorBox">;
+import type { Logger } from "@/main/app/logger";
 
 const FATAL_ERROR_TITLE = "Zucchini needs to close";
 const FATAL_ERROR_MESSAGE =
   "Zucchini hit an unexpected desktop error and will close. Please reopen the app.";
 
-type FatalErrorContext = "uncaughtException" | "unhandledRejection";
-
 interface CreateFatalErrorReporterOptions {
-  app: FatalErrorAppPort;
+  app: Pick<App, "exit" | "isReady">;
   cleanup: () => void;
-  dialog: FatalErrorDialogPort;
-  log: Pick<LoggerPort, "error">;
+  dialog: Pick<Dialog, "showErrorBox">;
+  log: Pick<Logger, "error">;
 }
 
 export function normalizeFatalError(error: unknown): Error {
@@ -49,7 +37,10 @@ export function createFatalErrorReporter({
 }: CreateFatalErrorReporterOptions) {
   let hasHandledFatalError = false;
 
-  return (context: FatalErrorContext, error: unknown): void => {
+  return (
+    context: "uncaughtException" | "unhandledRejection",
+    error: unknown
+  ): void => {
     const normalizedError = normalizeFatalError(error);
 
     log.error(

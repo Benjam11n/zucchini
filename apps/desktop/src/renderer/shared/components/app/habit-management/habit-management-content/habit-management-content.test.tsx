@@ -1,250 +1,140 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ComponentProps } from "react";
 
-import type { Habit, HabitWithStatus } from "@/shared/domain/habit";
-import { createFramerMotionMock } from "@/test/fixtures/framer-motion-mock";
+import type { Habit } from "@/shared/domain/habit";
+import { createTestHabit } from "@/test/fixtures/habit";
 
 import { HabitManagementContent } from "./habit-management-content";
 
-function createAsyncMock() {
-  return vi.fn(() => Promise.resolve());
+function renderContent(habits: Habit[]) {
+  const onCommand = vi.fn().mockResolvedValue(true);
+  render(<HabitManagementContent habits={habits} onCommand={onCommand} />);
+  return onCommand;
 }
 
-vi.mock(import("framer-motion"), (importOriginal) =>
-  createFramerMotionMock(importOriginal)
-);
-
-function createHabit(id: number): HabitWithStatus {
-  return {
-    category: "productivity",
-    completed: false,
-    createdAt: "2026-03-01T00:00:00.000Z",
-    frequency: "daily",
-    id,
-    isArchived: false,
-    name: `Habit ${id}`,
-    sortOrder: id - 1,
-  };
-}
-
-function createHabitActions(
-  overrides: Partial<
-    ComponentProps<typeof HabitManagementContent>["actions"]
-  > = {}
-): ComponentProps<typeof HabitManagementContent>["actions"] {
-  return {
-    archiveHabit: createAsyncMock(),
-    createHabit: createAsyncMock(),
-    renameHabit: createAsyncMock(),
-    reorderHabits: createAsyncMock(),
-    unarchiveHabit: createAsyncMock(),
-    updateHabitCategory: createAsyncMock(),
-    updateHabitFrequency: createAsyncMock(),
-    updateHabitTargetCount: createAsyncMock(),
-    updateHabitWeekdays: createAsyncMock(),
-    ...overrides,
-  };
-}
+const click = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
 
 describe("habit management content", () => {
-  it("keeps only one habit expanded at a time", () => {
-    render(
-      <HabitManagementContent
-        actions={createHabitActions()}
-        habits={[createHabit(1), createHabit(2)]}
-      />
-    );
+  it("creates a habit and clears the form", async () => {
+    const onCommand = renderContent([]);
+    const nameInput = screen.getByLabelText("Name");
+    expect(nameInput).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Add habit" })).toBeDisabled();
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Expand habit details for Habit 1",
-      })
-    );
+    fireEvent.change(nameInput, { target: { value: " Drink water " } });
+    click("Weekly");
+    click("Increase target count for weekly habit");
+    click("Add habit");
 
-    expect(screen.getByDisplayValue("Habit 1")).toBeInTheDocument();
-    expect(screen.queryByDisplayValue("Habit 2")).not.toBeInTheDocument();
+    await expect(
+      screen.findByText('Added "Drink water".')
+    ).resolves.toBeInTheDocument();
+    expect(onCommand).toHaveBeenCalledWith({
+      payload: {
+        category: "productivity",
+        frequency: "weekly",
+        name: "Drink water",
+        selectedWeekdays: null,
+        targetCount: 2,
+      },
+      type: "habit.create",
+    });
+    expect(nameInput).toHaveValue("");
+  });
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Expand habit details for Habit 2",
-      })
-    );
+  it("edits one habit at a time", () => {
+    const onCommand = renderContent([
+      createTestHabit({ id: 1 }),
+      createTestHabit({ id: 2 }),
+    ]);
 
+    click("Edit Habit 1");
+    click("Edit Habit 2");
     expect(screen.queryByDisplayValue("Habit 1")).not.toBeInTheDocument();
-    expect(screen.getByDisplayValue("Habit 2")).toBeInTheDocument();
+
+    const nameInput = screen.getByDisplayValue("Habit 2");
+    fireEvent.change(nameInput, { target: { value: "  " } });
+    fireEvent.blur(nameInput);
+    expect(nameInput).toHaveValue("Habit 2");
+    expect(onCommand).not.toHaveBeenCalled();
+
+    fireEvent.change(nameInput, { target: { value: "Read" } });
+    fireEvent.blur(nameInput);
+    expect(onCommand).toHaveBeenCalledWith({
+      payload: { habitId: 2, name: "Read" },
+      type: "habit.rename",
+    });
   });
 
-  it("renders separate frequency sections in the settings habit list", () => {
-    render(
-      <HabitManagementContent
-        actions={createHabitActions()}
-        habits={[
-          createHabit(1),
-          { ...createHabit(2), frequency: "weekly", targetCount: 3 },
-          { ...createHabit(3), frequency: "monthly", targetCount: 8 },
-        ]}
-      />
-    );
+  it("archives on the second click and can undo it", async () => {
+    const onCommand = renderContent([createTestHabit()]);
 
-    expect(screen.getByRole("heading", { name: "Daily" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Weekly" })).toBeInTheDocument();
+    click("Archive Habit 1");
+    expect(onCommand).not.toHaveBeenCalled();
+    click("Confirm: Archive Habit 1");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(onCommand.mock.calls.map(([{ type }]) => type)).toEqual([
+      "habit.archive",
+      "habit.unarchive",
+    ]);
+  });
+
+  it("sorts by category and can undo it", async () => {
+    const onCommand = renderContent([
+      createTestHabit({ id: 1 }),
+      createTestHabit({ category: "fitness", id: 2 }),
+    ]);
+
+    click("Auto sort");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(onCommand.mock.calls.map(([{ payload }]) => payload)).toEqual([
+      { habitIds: [2, 1] },
+      { habitIds: [1, 2] },
+    ]);
+  });
+
+  it("moves a habit within its frequency and sends the full order", () => {
+    const onCommand = renderContent([
+      createTestHabit({ id: 1 }),
+      createTestHabit({ frequency: "weekly", id: 2 }),
+      createTestHabit({ frequency: "monthly", id: 3 }),
+      createTestHabit({ frequency: "weekly", id: 4 }),
+    ]);
+
     expect(
-      screen.getByRole("heading", { name: "Monthly" })
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Move Habit 2 up" })
+    ).toBeDisabled();
+    click("Move Habit 4 up");
+
+    expect(onCommand).toHaveBeenCalledWith({
+      payload: { habitIds: [1, 4, 2, 3] },
+      type: "habit.reorder",
+    });
   });
 
-  it("shows inline undo after archiving and restores on undo", async () => {
-    const onArchiveHabit = createAsyncMock();
-    const onUnarchiveHabit = createAsyncMock();
+  it("reorders by dragging", async () => {
+    const onCommand = renderContent([
+      createTestHabit({ id: 1 }),
+      createTestHabit({ id: 2 }),
+    ]);
 
-    render(
-      <HabitManagementContent
-        actions={createHabitActions({
-          archiveHabit: onArchiveHabit,
-          unarchiveHabit: onUnarchiveHabit,
-        })}
-        habits={[createHabit(1)]}
-      />
+    fireEvent.dragStart(
+      screen.getByRole("button", { name: "Drag to reorder Habit 1" }),
+      { dataTransfer: {} }
     );
+    const target = screen.getByRole("button", { name: "Edit Habit 2" });
+    fireEvent.dragOver(target, { clientY: 1 });
+    fireEvent.drop(target);
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Expand habit details for Habit 1",
+    await waitFor(() =>
+      expect(onCommand).toHaveBeenCalledWith({
+        payload: { habitIds: [2, 1] },
+        type: "habit.reorder",
       })
     );
-    fireEvent.click(screen.getByRole("button", { name: "Archive Habit 1" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Confirm archive Habit 1" })
-    );
-
-    await waitFor(() => {
-      expect(onArchiveHabit).toHaveBeenCalledWith(1);
-    });
-
-    expect(screen.getByText("Archived Habit 1")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-
-    await waitFor(() => {
-      expect(onUnarchiveHabit).toHaveBeenCalledWith(1);
-    });
-
-    expect(screen.queryByText('Restored "Habit 1".')).not.toBeInTheDocument();
-  });
-
-  it("expands the newly created top habit after creation completes", async () => {
-    let renderCount = 0;
-    const onCreateHabit = vi.fn(async () => {});
-    const view = render(
-      <HabitManagementContent
-        actions={createHabitActions({ createHabit: onCreateHabit })}
-        habits={[createHabit(1)]}
-      />
-    );
-
-    renderCount += 1;
-
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Drink water" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
-
-    await waitFor(() => {
-      expect(onCreateHabit).toHaveBeenCalledWith(
-        "Drink water",
-        "productivity",
-        "daily",
-        null,
-        1
-      );
-    });
-
-    view.rerender(
-      <HabitManagementContent
-        actions={createHabitActions({ createHabit: onCreateHabit })}
-        habits={[
-          {
-            ...createHabit(2),
-            name: "Drink water",
-            sortOrder: 0,
-          },
-          {
-            ...createHabit(1),
-            sortOrder: 1,
-          },
-        ]}
-      />
-    );
-
-    expect(renderCount).toBe(1);
-    expect(screen.getByDisplayValue("Drink water")).toBeInTheDocument();
-  });
-
-  it("auto sorts habits by ring category order and restores the previous order on undo", async () => {
-    const submittedOrders: number[][] = [];
-    const onReorderHabits = vi.fn((nextHabits: Habit[]) => {
-      submittedOrders.push(nextHabits.map((habit) => habit.id));
-      return Promise.resolve();
-    });
-    const habits = [
-      createHabit(1),
-      { ...createHabit(2), category: "fitness", sortOrder: 1 },
-      { ...createHabit(3), category: "nutrition", sortOrder: 2 },
-    ] as const;
-
-    render(
-      <HabitManagementContent
-        actions={createHabitActions({ reorderHabits: onReorderHabits })}
-        habits={[...habits]}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Auto sort" }));
-
-    await waitFor(() => {
-      expect(submittedOrders[0]).toStrictEqual([2, 3, 1]);
-    });
-
-    expect(
-      screen.getByText("Grouped habits by category order.")
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-
-    await waitFor(() => {
-      expect(submittedOrders[1]).toStrictEqual([1, 2, 3]);
-    });
-
-    expect(
-      screen.queryByText("Grouped habits by category order.")
-    ).not.toBeInTheDocument();
-  });
-
-  it("submits the full habit list when moving a habit within a frequency section", async () => {
-    const onReorderHabits = vi.fn().mockResolvedValue(42);
-    const habits = [
-      createHabit(1),
-      { ...createHabit(2), frequency: "weekly", sortOrder: 1, targetCount: 3 },
-      { ...createHabit(3), frequency: "weekly", sortOrder: 2, targetCount: 3 },
-      { ...createHabit(4), frequency: "monthly", sortOrder: 3, targetCount: 8 },
-    ] satisfies HabitWithStatus[];
-
-    render(
-      <HabitManagementContent
-        actions={createHabitActions({ reorderHabits: onReorderHabits })}
-        habits={habits}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Move Habit 3 up" }));
-
-    await waitFor(() => {
-      expect(onReorderHabits).toHaveBeenCalled();
-    });
-    expect(
-      onReorderHabits.mock.calls[0]?.[0].map((habit: Habit) => habit.id)
-    ).toStrictEqual([1, 3, 2, 4]);
   });
 });

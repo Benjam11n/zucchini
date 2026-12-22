@@ -1,29 +1,21 @@
+import { APP_CONFIG } from "@/shared/config/app-config";
+import { toDateKey } from "@/shared/domain/date-key";
+import { addMsIso, msUntil } from "@/shared/domain/date-time";
+import type { CreateFocusSessionInput } from "@/shared/domain/focus-session";
 import type {
   FocusBreakVariant,
   PersistedCompletedBreakState,
   PersistedFocusTimerState,
-} from "@/renderer/features/focus/focus.types";
-import { toDateKey } from "@/shared/domain/date-key";
-import { addMsIso, msUntil, toIsoTimestamp } from "@/shared/domain/date-time";
-import type { CreateFocusSessionInput } from "@/shared/domain/focus-session";
+} from "@/shared/domain/focus-timer";
 import type { PomodoroTimerSettings } from "@/shared/domain/settings";
 
-import {
-  clampFocusDurationMs,
-  DEFAULT_FOCUS_DURATION_MS,
-  focusDurationSecondsToMs,
-} from "./focus-timer.constants";
+const DEFAULT_FOCUS_DURATION_MS =
+  APP_CONFIG.focus.defaultDurations.focusSeconds * 1000;
 
-function createCycleId(): string {
-  if ("randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function resolveTimerSessionId(timerSessionId: string | null): string {
-  return timerSessionId ?? createCycleId();
+export function getFocusDurationMs({
+  focusDefaultDurationSeconds,
+}: Pick<PomodoroTimerSettings, "focusDefaultDurationSeconds">): number {
+  return focusDefaultDurationSeconds * 1000;
 }
 
 export function createIdleFocusTimerState(
@@ -32,19 +24,16 @@ export function createIdleFocusTimerState(
   completedFocusCycles = 0,
   lastCompletedBreak: PersistedCompletedBreakState | null = null
 ): PersistedFocusTimerState {
-  const resolvedFocusDurationMs = clampFocusDurationMs(focusDurationMs);
-  const nowIso = toIsoTimestamp(now);
-
   return {
     breakVariant: null,
-    completedFocusCycles: Math.max(0, completedFocusCycles),
+    completedFocusCycles,
     cycleId: null,
     endsAt: null,
-    focusDurationMs: resolvedFocusDurationMs,
+    focusDurationMs,
     lastCompletedBreak,
-    lastUpdatedAt: nowIso,
+    lastUpdatedAt: now.toISOString(),
     phase: "focus",
-    remainingMs: resolvedFocusDurationMs,
+    remainingMs: focusDurationMs,
     startedAt: null,
     status: "idle",
     timerSessionId: null,
@@ -57,22 +46,19 @@ export function createRunningFocusTimerState(
   completedFocusCycles = 0,
   timerSessionId: string | null = null
 ): PersistedFocusTimerState {
-  const resolvedFocusDurationMs = clampFocusDurationMs(focusDurationMs);
-  const nowIso = toIsoTimestamp(now);
-
   return {
     breakVariant: null,
-    completedFocusCycles: Math.max(0, completedFocusCycles),
-    cycleId: createCycleId(),
-    endsAt: addMsIso(now, resolvedFocusDurationMs),
-    focusDurationMs: resolvedFocusDurationMs,
+    completedFocusCycles,
+    cycleId: crypto.randomUUID(),
+    endsAt: addMsIso(now, focusDurationMs),
+    focusDurationMs,
     lastCompletedBreak: null,
-    lastUpdatedAt: nowIso,
+    lastUpdatedAt: now.toISOString(),
     phase: "focus",
-    remainingMs: resolvedFocusDurationMs,
-    startedAt: nowIso,
+    remainingMs: focusDurationMs,
+    startedAt: now.toISOString(),
     status: "running",
-    timerSessionId: resolveTimerSessionId(timerSessionId),
+    timerSessionId: timerSessionId ?? crypto.randomUUID(),
   };
 }
 
@@ -91,51 +77,38 @@ export function createRunningBreakTimerState({
   now?: Date;
   timerSessionId: string | null;
 }): PersistedFocusTimerState {
-  const resolvedBreakDurationMs = Math.max(1000, breakDurationMs);
-  const nowIso = toIsoTimestamp(now);
-
   return {
     breakVariant,
-    completedFocusCycles: Math.max(0, completedFocusCycles),
+    completedFocusCycles,
     cycleId: null,
-    endsAt: addMsIso(now, resolvedBreakDurationMs),
-    focusDurationMs: clampFocusDurationMs(focusDurationMs),
+    endsAt: addMsIso(now, breakDurationMs),
+    focusDurationMs,
     lastCompletedBreak: null,
-    lastUpdatedAt: nowIso,
+    lastUpdatedAt: now.toISOString(),
     phase: "break",
-    remainingMs: resolvedBreakDurationMs,
+    remainingMs: breakDurationMs,
     startedAt: null,
     status: "running",
     timerSessionId,
   };
 }
 
-export function getCompletedFocusCyclesAfterBreak(
-  breakVariant: FocusBreakVariant | null,
-  completedFocusCycles: number
+export function getRemainingMs(
+  { endsAt, remainingMs, status }: PersistedFocusTimerState,
+  now: Date
 ): number {
-  return breakVariant === "long" ? 0 : completedFocusCycles;
-}
-
-export function getPomodoroFocusDurationMs(
-  settings: Pick<PomodoroTimerSettings, "focusDefaultDurationSeconds">
-): number {
-  return focusDurationSecondsToMs(settings.focusDefaultDurationSeconds);
+  return status === "running" && endsAt ? msUntil(endsAt, now) : remainingMs;
 }
 
 export function pauseFocusTimerState(
   timerState: PersistedFocusTimerState,
   now = new Date()
 ): PersistedFocusTimerState {
-  if (timerState.status !== "running" || !timerState.endsAt) {
-    return timerState;
-  }
-
   return {
     ...timerState,
     endsAt: null,
-    lastUpdatedAt: toIsoTimestamp(now),
-    remainingMs: msUntil(timerState.endsAt, now),
+    lastUpdatedAt: now.toISOString(),
+    remainingMs: getRemainingMs(timerState, now),
     status: "paused",
   };
 }
@@ -144,118 +117,63 @@ export function resumeFocusTimerState(
   timerState: PersistedFocusTimerState,
   now = new Date()
 ): PersistedFocusTimerState {
-  if (timerState.status !== "paused") {
-    return timerState;
-  }
-
   return {
     ...timerState,
     endsAt: addMsIso(now, timerState.remainingMs),
-    lastUpdatedAt: toIsoTimestamp(now),
+    lastUpdatedAt: now.toISOString(),
     status: "running",
   };
 }
 
+/** A long break ends the set. A short one leads into the next focus block. */
+export function finishBreakFocusTimerState(
+  timerState: PersistedFocusTimerState,
+  focusDurationMs: number,
+  now = new Date()
+): PersistedFocusTimerState {
+  return timerState.breakVariant === "long"
+    ? createIdleFocusTimerState(now, focusDurationMs)
+    : createRunningFocusTimerState(
+        now,
+        focusDurationMs,
+        timerState.completedFocusCycles,
+        timerState.timerSessionId
+      );
+}
+
 export function formatTimerLabel(remainingMs: number): string {
-  const totalSeconds = Math.ceil(Math.max(remainingMs, 0) / 1000);
-  const minutes = Math.floor(totalSeconds / 60)
-    .toString()
-    .padStart(2, "0");
-  const seconds = (totalSeconds % 60).toString().padStart(2, "0");
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
 
   return `${minutes}:${seconds}`;
 }
 
-export function createCompletedFocusSessionInput(
-  startedAt: string,
-  completedAt: string,
-  durationMs: number,
-  timerSessionId: string
-): CreateFocusSessionInput {
-  return {
-    completedAt,
-    completedDate: toDateKey(new Date(completedAt)),
-    durationSeconds: clampFocusDurationMs(durationMs) / 1000,
-    entryKind: "completed",
-    startedAt,
-    timerSessionId,
-  };
-}
-
-function getRemainingFocusTimerMs(
-  timerState: PersistedFocusTimerState,
-  now = new Date()
-): number {
-  if (timerState.status === "running" && timerState.endsAt) {
-    return msUntil(timerState.endsAt, now);
-  }
-
-  return Math.max(timerState.remainingMs, 0);
-}
-
+/** The focus time to record when the timer is reset before it runs out. */
 export function createPartialFocusSessionInput(
   timerState: PersistedFocusTimerState,
   now = new Date()
 ): CreateFocusSessionInput | null {
+  const { focusDurationMs, phase, startedAt, timerSessionId } = timerState;
+  const durationSeconds = Math.floor(
+    (focusDurationMs - getRemainingMs(timerState, now)) / 1000
+  );
+
   if (
-    timerState.phase !== "focus" ||
-    !timerState.startedAt ||
-    !timerState.timerSessionId
+    phase !== "focus" ||
+    !startedAt ||
+    !timerSessionId ||
+    durationSeconds < 1
   ) {
     return null;
   }
 
-  const remainingMs = getRemainingFocusTimerMs(timerState, now);
-  const elapsedSeconds = Math.floor(
-    Math.max(timerState.focusDurationMs - remainingMs, 0) / 1000
-  );
-
-  if (elapsedSeconds < 1) {
-    return null;
-  }
-
   return {
-    completedAt: toIsoTimestamp(now),
+    completedAt: now.toISOString(),
     completedDate: toDateKey(now),
-    durationSeconds: elapsedSeconds,
+    durationSeconds,
     entryKind: "partial",
-    startedAt: timerState.startedAt,
-    timerSessionId: timerState.timerSessionId,
+    startedAt,
+    timerSessionId,
   };
-}
-
-export function skipBreakFocusTimerState(
-  timerState: PersistedFocusTimerState,
-  focusDurationMs: number,
-  now = new Date()
-): PersistedFocusTimerState {
-  if (timerState.breakVariant === "long") {
-    return createIdleFocusTimerState(now, focusDurationMs);
-  }
-
-  return createRunningFocusTimerState(
-    now,
-    focusDurationMs,
-    getCompletedFocusCyclesAfterBreak(
-      timerState.breakVariant,
-      timerState.completedFocusCycles
-    ),
-    timerState.timerSessionId
-  );
-}
-
-export function setFocusTimerDuration(
-  timerState: PersistedFocusTimerState,
-  focusDurationMs: number,
-  now = new Date()
-): PersistedFocusTimerState {
-  if (timerState.status !== "idle" || timerState.phase !== "focus") {
-    return timerState;
-  }
-
-  return createIdleFocusTimerState(
-    now,
-    focusDurationMs,
-    timerState.completedFocusCycles
-  );
 }

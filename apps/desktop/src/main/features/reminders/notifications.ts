@@ -1,42 +1,26 @@
-/**
- * Desktop notification delivery.
- *
- * Sends Electron `Notification` instances for habit reminders, including
- * catch-up, snoozed, midnight warning, and missed-reminder variants.
- * Queries the macOS native addon (when available) to check for
- * Do Not Disturb and screen lock state before sending.
- */
 import path from "node:path";
 
 import { app, nativeImage, Notification } from "electron";
 
 import type { DesktopNotificationStatus } from "@/shared/contracts/api/desktop-api";
 
-import { hasNativeAddonBinary } from "./native-addon";
+const UNKNOWN_STATUS: DesktopNotificationStatus = {
+  availability: "unknown",
+  reason: "platform-error",
+};
 
-interface MacOsNotificationStateModule {
-  getNotificationState: () => Promise<
-    | "DO_NOT_DISTURB"
-    | "SESSION_ON_CONSOLE_KEY"
-    | "SESSION_SCREEN_IS_LOCKED"
-    | "UNKNOWN"
-    | "UNKNOWN_ERROR"
-  >;
-}
+const BLOCKED_REASONS = new Map<string, DesktopNotificationStatus["reason"]>([
+  ["DO_NOT_DISTURB", "do-not-disturb"],
+  ["QUNS_APP", "other-app-active"],
+  ["QUNS_BUSY", "app-busy"],
+  ["QUNS_NOT_PRESENT", "session-locked"],
+  ["QUNS_PRESENTATION_MODE", "presentation-mode"],
+  ["QUNS_QUIET_TIME", "quiet-time"],
+  ["QUNS_RUNNING_D3D_FULL_SCREEN", "full-screen-app"],
+  ["SESSION_SCREEN_IS_LOCKED", "session-locked"],
+]);
 
-interface WindowsNotificationStateModule {
-  getNotificationState: () =>
-    | "QUNS_ACCEPTS_NOTIFICATIONS"
-    | "QUNS_APP"
-    | "QUNS_BUSY"
-    | "QUNS_NOT_PRESENT"
-    | "QUNS_PRESENTATION_MODE"
-    | "QUNS_QUIET_TIME"
-    | "QUNS_RUNNING_D3D_FULL_SCREEN"
-    | "UNKNOWN_ERROR";
-}
-
-const warnedMissingAddons = new Set<string>();
+let hasWarnedAboutStateReader = false;
 
 function resolveMascotAssetPath(filename: string): string {
   const assetBaseDir = app.isPackaged
@@ -46,41 +30,7 @@ function resolveMascotAssetPath(filename: string): string {
   return path.join(app.getAppPath(), ...assetBaseDir, filename);
 }
 
-function createBlockedStatus(
-  reason: DesktopNotificationStatus["reason"]
-): DesktopNotificationStatus {
-  return {
-    availability: "blocked",
-    reason,
-  };
-}
-
-function createUnknownStatus(): DesktopNotificationStatus {
-  return {
-    availability: "unknown",
-    reason: "platform-error",
-  };
-}
-
-function createAvailableStatus(): DesktopNotificationStatus {
-  return {
-    availability: "available",
-    reason: null,
-  };
-}
-
-function warnMissingNativeAddon(packageName: string): void {
-  if (warnedMissingAddons.has(packageName)) {
-    return;
-  }
-
-  warnedMissingAddons.add(packageName);
-  console.warn(
-    `[reminders] Native addon "${packageName}" is unavailable. Reminder status detection will fall back to "unknown". Run \`pnpm --dir apps/desktop rebuild:native\` to rebuild optional native modules.`
-  );
-}
-
-function showNotification(
+export function showDesktopNotification(
   title: string,
   body: string,
   iconFilename?: string,
@@ -91,15 +41,16 @@ function showNotification(
   }
 
   try {
-    const icon = iconFilename
-      ? nativeImage.createFromPath(resolveMascotAssetPath(iconFilename))
-      : undefined;
-    const notificationIcon = icon && !icon.isEmpty() ? icon : null;
-
     const notification = new Notification({
       body,
-      ...(notificationIcon ? { icon: notificationIcon } : {}),
       title,
+      ...(iconFilename
+        ? {
+            icon: nativeImage.createFromPath(
+              resolveMascotAssetPath(iconFilename)
+            ),
+          }
+        : {}),
     });
 
     if (onClick) {
@@ -112,118 +63,47 @@ function showNotification(
   }
 }
 
-export function showDesktopNotification(
-  title: string,
-  body: string,
-  iconFilename?: string
-): void {
-  showNotification(title, body, iconFilename);
+async function readNotificationState(): Promise<string> {
+  const { getNotificationState } =
+    process.platform === "darwin"
+      ? await import("macos-notification-state")
+      : await import("windows-notification-state");
+  return getNotificationState();
 }
 
-async function getMacOsNotificationStatus(): Promise<DesktopNotificationStatus> {
+export async function getDesktopNotificationStatus(): Promise<DesktopNotificationStatus> {
   if (
-    !hasNativeAddonBinary({
-      bindingName: "notificationstate",
-      packageName: "macos-notification-state",
-    })
+    !Notification.isSupported() ||
+    (process.platform !== "darwin" && process.platform !== "win32")
   ) {
-    warnMissingNativeAddon("macos-notification-state");
-    return createUnknownStatus();
+    return { availability: "unsupported", reason: "unsupported-platform" };
   }
 
   try {
-    const module =
-      (await import("macos-notification-state")) as MacOsNotificationStateModule;
-
-    switch (await module.getNotificationState()) {
-      case "DO_NOT_DISTURB": {
-        return createBlockedStatus("do-not-disturb");
-      }
-      case "SESSION_ON_CONSOLE_KEY": {
-        return createAvailableStatus();
-      }
-      case "SESSION_SCREEN_IS_LOCKED": {
-        return createBlockedStatus("session-locked");
-      }
-      default: {
-        return createUnknownStatus();
-      }
+    const state = await readNotificationState();
+    if (
+      state === "SESSION_ON_CONSOLE_KEY" ||
+      state === "QUNS_ACCEPTS_NOTIFICATIONS"
+    ) {
+      return { availability: "available", reason: null };
     }
-  } catch {
-    return createUnknownStatus();
-  }
-}
 
-async function getWindowsNotificationStatus(): Promise<DesktopNotificationStatus> {
-  if (
-    !hasNativeAddonBinary({
-      bindingName: "notificationstate",
-      packageName: "windows-notification-state",
-    })
-  ) {
-    warnMissingNativeAddon("windows-notification-state");
-    return createUnknownStatus();
-  }
-
-  try {
-    const module =
-      (await import("windows-notification-state")) as WindowsNotificationStateModule;
-
-    switch (module.getNotificationState()) {
-      case "QUNS_ACCEPTS_NOTIFICATIONS": {
-        return createAvailableStatus();
-      }
-      case "QUNS_APP": {
-        return createBlockedStatus("other-app-active");
-      }
-      case "QUNS_BUSY": {
-        return createBlockedStatus("app-busy");
-      }
-      case "QUNS_NOT_PRESENT": {
-        return createBlockedStatus("session-locked");
-      }
-      case "QUNS_PRESENTATION_MODE": {
-        return createBlockedStatus("presentation-mode");
-      }
-      case "QUNS_QUIET_TIME": {
-        return createBlockedStatus("quiet-time");
-      }
-      case "QUNS_RUNNING_D3D_FULL_SCREEN": {
-        return createBlockedStatus("full-screen-app");
-      }
-      default: {
-        return createUnknownStatus();
-      }
+    const reason = BLOCKED_REASONS.get(state);
+    return reason ? { availability: "blocked", reason } : UNKNOWN_STATUS;
+  } catch (error) {
+    if (!hasWarnedAboutStateReader) {
+      hasWarnedAboutStateReader = true;
+      console.warn(
+        "[reminders] Cannot read the system notification state. Run `pnpm --dir apps/desktop rebuild:native` if the native modules are missing.",
+        error
+      );
     }
-  } catch {
-    return createUnknownStatus();
+    return UNKNOWN_STATUS;
   }
-}
-
-export function getDesktopNotificationStatus(): Promise<DesktopNotificationStatus> {
-  if (!Notification.isSupported()) {
-    return Promise.resolve({
-      availability: "unsupported",
-      reason: "unsupported-platform",
-    });
-  }
-
-  if (process.platform === "darwin") {
-    return getMacOsNotificationStatus();
-  }
-
-  if (process.platform === "win32") {
-    return getWindowsNotificationStatus();
-  }
-
-  return Promise.resolve({
-    availability: "unsupported",
-    reason: "unsupported-platform",
-  });
 }
 
 export function showIncompleteReminder(): void {
-  showNotification(
+  showDesktopNotification(
     "Zucchini reminder",
     "You still have habits closing today.",
     "mascot-reminder.png"
@@ -231,7 +111,7 @@ export function showIncompleteReminder(): void {
 }
 
 export function showCatchUpReminder(): void {
-  showNotification(
+  showDesktopNotification(
     "Catch-up reminder",
     "Zucchini was closed at your reminder time. You still have habits closing today.",
     "mascot-reminder.png"
@@ -239,7 +119,7 @@ export function showCatchUpReminder(): void {
 }
 
 export function showMidnightWarning(): void {
-  showNotification(
+  showDesktopNotification(
     "One hour left",
     "You have 1 hour left to finish habits closing today.",
     "mascot-sleepy.png"
@@ -247,7 +127,7 @@ export function showMidnightWarning(): void {
 }
 
 export function showMissedReminderWarning(): void {
-  showNotification(
+  showDesktopNotification(
     "Last reminder missed",
     "You missed today's scheduled reminder. You still have habits closing today, and there is only one hour left.",
     "mascot-sleepy.png"
@@ -255,7 +135,7 @@ export function showMissedReminderWarning(): void {
 }
 
 export function showSnoozedReminder(minutes: number): void {
-  showNotification(
+  showDesktopNotification(
     "Snooze finished",
     `Your ${minutes}-minute Zucchini snooze has ended. You still have habits closing today.`,
     "mascot-reminder.png"
@@ -263,7 +143,7 @@ export function showSnoozedReminder(minutes: number): void {
 }
 
 export function showWindDownReminder(onClick: () => void): void {
-  showNotification(
+  showDesktopNotification(
     "Start wind down",
     "Your wind down routine is ready.",
     "mascot-sleepy.png",

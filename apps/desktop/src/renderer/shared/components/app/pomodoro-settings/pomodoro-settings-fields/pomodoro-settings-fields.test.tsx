@@ -3,17 +3,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { FOCUS_TIMER_SHORTCUT_DEFAULTS } from "@/shared/domain/keyboard-shortcuts";
+import { createDefaultAppSettings } from "@/shared/domain/settings";
 import type { AppSettings } from "@/shared/domain/settings";
-import {
-  createTestAppSettings,
-  minutes,
-} from "@/test/fixtures/focus-test-utils";
 
 import { PomodoroSettingsFields } from "./pomodoro-settings-fields";
 
 const settings: AppSettings = {
-  ...createTestAppSettings(),
-  focusDefaultDurationSeconds: minutes(25),
+  ...createDefaultAppSettings(),
+  focusDefaultDurationSeconds: 1500,
   resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
   toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
 };
@@ -45,7 +42,7 @@ describe("pomodoro settings fields", () => {
 
     expect(onChange).toHaveBeenCalledWith({
       ...settings,
-      focusDefaultDurationSeconds: minutes(12),
+      focusDefaultDurationSeconds: 720,
     });
   });
 

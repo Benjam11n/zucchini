@@ -12,32 +12,6 @@ import { SqliteStreakRepository } from "./streak-repository";
 import { SqliteWindDownActionRepository } from "./wind-down-action-repository";
 import { SqliteWindDownRuntimeStateRepository } from "./wind-down-runtime-state-repository";
 
-export interface SqliteAppRepositoryOptions {
-  databasePath?: string;
-}
-
-type Public<T> = Pick<T, keyof T>;
-
-export interface AppRepository {
-  focusQuotaGoals: Public<SqliteFocusQuotaGoalRepository>;
-  focusSessions: Public<SqliteFocusSessionRepository>;
-  focusTimerState: Public<SqliteFocusTimerStateRepository>;
-  habits: Omit<Public<SqliteHabitsRepository>, "getHabitById">;
-  history: Public<SqliteHistoryRepository>;
-  reminderRuntimeState: Public<SqliteReminderRuntimeStateRepository>;
-  settings: Omit<
-    Public<SqliteSettingsRepository>,
-    "seedDefaults" | "updateAutoBackupLastRunAt"
-  >;
-  streaks: Omit<Public<SqliteStreakRepository>, "ensureInitialized">;
-  windDownActions: Public<SqliteWindDownActionRepository>;
-  windDownRuntimeState: Public<SqliteWindDownRuntimeStateRepository>;
-
-  initializeSchema(): void;
-  runInTransaction<A>(label: string, execute: () => A): A;
-  seedDefaults(timezone: string): void;
-}
-
 export class SqliteAppRepository {
   readonly client: SqliteDatabaseClient;
   readonly habits: SqliteHabitsRepository;
@@ -51,10 +25,8 @@ export class SqliteAppRepository {
   readonly windDownActions: SqliteWindDownActionRepository;
   readonly windDownRuntimeState: SqliteWindDownRuntimeStateRepository;
 
-  constructor(options: SqliteAppRepositoryOptions = {}) {
-    this.client = new SqliteDatabaseClient(
-      options.databasePath ? { databasePath: options.databasePath } : {}
-    );
+  constructor(options: { databasePath?: string } = {}) {
+    this.client = new SqliteDatabaseClient(options);
     this.habits = new SqliteHabitsRepository(this.client);
     this.focusQuotaGoals = new SqliteFocusQuotaGoalRepository(this.client);
     this.history = new SqliteHistoryRepository(
@@ -79,9 +51,11 @@ export class SqliteAppRepository {
     runMigrations(this.client);
   }
 
-  seedDefaults(timezone: string): void {
-    this.streaks.ensureInitialized();
-    this.settings.seedDefaults(timezone);
+  seedDefaults(): void {
+    this.runInTransaction("seedDefaults", () => {
+      this.streaks.ensureInitialized();
+      this.settings.seedDefaults();
+    });
   }
 
   runInTransaction<A>(label: string, execute: () => A): A {

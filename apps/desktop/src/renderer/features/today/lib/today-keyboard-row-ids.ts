@@ -1,14 +1,13 @@
-export function getDailyHabitKeyboardRowId(habitId: number): string {
-  return `daily-${habitId}`;
+import type { Habit } from "@/shared/domain/habit";
+import type { HabitCarryover } from "@/shared/domain/habit-carryover";
+
+export function getHabitRowId({ id }: Pick<Habit, "id">): string {
+  return `habit-row-${id}`;
 }
 
-export function getCarryoverKeyboardRowId(
-  sourceDate: string,
-  habitId: number
-): string {
-  return `carryover-${sourceDate}-${habitId}`;
-}
-
-export function getPeriodicHabitKeyboardRowId(habitId: number): string {
-  return `periodic-${habitId}`;
+export function getCarryoverRowId({
+  id,
+  sourceDate,
+}: Pick<HabitCarryover, "id" | "sourceDate">): string {
+  return `carryover-${sourceDate}-${id}`;
 }

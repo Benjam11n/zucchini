@@ -1,57 +1,31 @@
-/**
- * Focus widget position and size clamping.
- *
- * Ensures the floating widget window stays within the visible screen
- * work area with a configurable margin. Provides default bounds and
- * a clamp function that repositions/resizes if the widget would
- * overflow the display.
- */
 import { screen } from "electron";
+import type { Rectangle } from "electron";
 
-export const FOCUS_WIDGET_DEFAULT_HEIGHT = 48;
-export const FOCUS_WIDGET_DEFAULT_WIDTH = 188;
-const FOCUS_WIDGET_MARGIN = 12;
+const DEFAULT_HEIGHT = 48;
+const DEFAULT_WIDTH = 188;
+const MARGIN = 12;
 
-export interface FocusWidgetBounds {
-  height: number;
-  width: number;
-  x: number;
-  y: number;
-}
-
-export function getDefaultFocusWidgetBounds(): FocusWidgetBounds {
+export function getDefaultFocusWidgetBounds(): Rectangle {
   const { workArea } = screen.getPrimaryDisplay();
 
   return {
-    height: FOCUS_WIDGET_DEFAULT_HEIGHT,
-    width: FOCUS_WIDGET_DEFAULT_WIDTH,
-    x:
-      workArea.x +
-      workArea.width -
-      FOCUS_WIDGET_DEFAULT_WIDTH -
-      FOCUS_WIDGET_MARGIN,
-    y: workArea.y + FOCUS_WIDGET_MARGIN,
+    height: DEFAULT_HEIGHT,
+    width: DEFAULT_WIDTH,
+    x: workArea.x + workArea.width - DEFAULT_WIDTH - MARGIN,
+    y: workArea.y + MARGIN,
   };
 }
 
-export function clampFocusWidgetBounds(
-  bounds: FocusWidgetBounds
-): FocusWidgetBounds {
+export function clampFocusWidgetBounds(bounds: Rectangle): Rectangle {
   const { workArea } = screen.getDisplayMatching(bounds);
-  const minX = workArea.x + FOCUS_WIDGET_MARGIN;
-  const minY = workArea.y + FOCUS_WIDGET_MARGIN;
-  const maxX = Math.max(
-    minX,
-    workArea.x + workArea.width - bounds.width - FOCUS_WIDGET_MARGIN
-  );
-  const maxY = Math.max(
-    minY,
-    workArea.y + workArea.height - bounds.height - FOCUS_WIDGET_MARGIN
-  );
+  const minX = workArea.x + MARGIN;
+  const minY = workArea.y + MARGIN;
+  const maxX = workArea.x + workArea.width - bounds.width - MARGIN;
+  const maxY = workArea.y + workArea.height - bounds.height - MARGIN;
 
   return {
     ...bounds,
-    x: Math.min(Math.max(bounds.x, minX), maxX),
-    y: Math.min(Math.max(bounds.y, minY), maxY),
+    x: Math.max(minX, Math.min(bounds.x, maxX)),
+    y: Math.max(minY, Math.min(bounds.y, maxY)),
   };
 }

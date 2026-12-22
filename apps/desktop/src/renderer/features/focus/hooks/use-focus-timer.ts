@@ -1,108 +1,111 @@
-/**
- * Focus timer composition hook.
- *
- * Wires smaller timer concerns together: persistence sync, external IPC
- * events, idle-duration updates, and the leadership tick loop.
- */
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 
+import { getFocusDurationMs } from "@/renderer/features/focus/lib/focus-timer-state";
 import {
-  createIdleFocusTimerState,
-  getPomodoroFocusDurationMs,
-} from "@/renderer/features/focus/lib/focus-timer-state";
-import { useFocusStore } from "@/renderer/features/focus/state/focus-store";
-import type {
-  CreateFocusSessionInput,
-  FocusSession,
-} from "@/shared/domain/focus-session";
-import { createDefaultPomodoroTimerSettings } from "@/shared/domain/settings";
+  addFocusSession,
+  useFocusStore,
+} from "@/renderer/features/focus/state/focus-store";
+import {
+  advanceFocusTimer,
+  resetFocusTimer,
+  showTimerState,
+  toggleFocusTimer,
+} from "@/renderer/features/focus/state/focus-timer-actions";
 import type { PomodoroTimerSettings } from "@/shared/domain/settings";
 
-import { useFocusTimerEvents } from "./use-focus-timer-events";
-import { useFocusTimerLeadershipLoop } from "./use-focus-timer-loop";
-import { useFocusTimerPersistence } from "./use-focus-timer-persistence";
+const INSTANCE_ID = crypto.randomUUID();
+const LEASE_TTL_MS = 2500;
 
-function createInstanceId(): string {
-  if ("randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-export function useFocusTimer({
-  clearFocusSaveError,
-  pomodoroSettings,
-  recordFocusSession,
-  setFocusSaveErrorMessage,
-}: {
-  clearFocusSaveError: () => void;
-  pomodoroSettings: PomodoroTimerSettings | null;
-  recordFocusSession: (input: CreateFocusSessionInput) => Promise<FocusSession>;
-  setFocusSaveErrorMessage: (message: string | null) => void;
-}) {
-  const timerState = useFocusStore((state) => state.timerState);
-  const setTimerState = useFocusStore((state) => state.setTimerState);
-  const instanceIdRef = useRef(createInstanceId());
-  const resolvedPomodoroSettings =
-    pomodoroSettings ?? createDefaultPomodoroTimerSettings();
-  const pomodoroSettingsRef = useRef(resolvedPomodoroSettings);
-
-  pomodoroSettingsRef.current = resolvedPomodoroSettings;
-
-  const hasHydrated = useFocusTimerPersistence({
-    setTimerState,
-    timerState,
-  });
+/** Runs the timer. The main window and the widget both use it. */
+export function useFocusTimer(settings: PomodoroTimerSettings): void {
+  const timerState = useFocusStore((store) => store.timerState);
+  const { status } = timerState;
+  const getSettings = useEffectEvent(() => settings);
 
   useEffect(() => {
-    if (
-      !hasHydrated ||
-      timerState.status !== "idle" ||
-      timerState.phase !== "focus"
-    ) {
+    const restoreTimerState = async () => {
+      const savedState = await window.desktop.query({
+        type: "focusTimer.getState",
+      });
+      if (savedState) {
+        showTimerState(savedState);
+      }
+    };
+    void restoreTimerState();
+
+    const unsubscribers = [
+      window.desktop.onFocusSessionRecorded(addFocusSession),
+      window.desktop.onFocusTimerStateChanged((nextState) => {
+        // This window hears its own changes too, sometimes after a newer one.
+        if (
+          nextState.lastUpdatedAt >=
+          useFocusStore.getState().timerState.lastUpdatedAt
+        ) {
+          showTimerState(nextState);
+        }
+      }),
+      window.desktop.onFocusTimerActionRequested(({ action }) => {
+        if (action === "toggle") {
+          toggleFocusTimer(getSettings());
+        } else {
+          void resetFocusTimer(getSettings());
+        }
+      }),
+    ];
+
+    return () => {
+      for (const unsubscribe of unsubscribers) {
+        unsubscribe();
+      }
+    };
+  }, []);
+
+  const focusDurationMs = getFocusDurationMs(settings);
+  useEffect(() => {
+    if (status === "idle" && timerState.focusDurationMs !== focusDurationMs) {
+      useFocusStore.setState({
+        timerState: {
+          ...timerState,
+          focusDurationMs,
+          remainingMs: focusDurationMs,
+        },
+      });
+    }
+  }, [focusDurationMs, status, timerState]);
+
+  useEffect(() => {
+    if (status !== "running") {
       return;
     }
 
-    const nextFocusDurationMs = getPomodoroFocusDurationMs(
-      resolvedPomodoroSettings
-    );
+    let isTicking = false;
+    const tick = async () => {
+      if (isTicking) {
+        return;
+      }
 
-    if (timerState.focusDurationMs === nextFocusDurationMs) {
-      return;
-    }
+      isTicking = true;
+      try {
+        // Only one window may finish a cycle.
+        if (
+          await window.desktop.claimFocusTimerLeadership(
+            INSTANCE_ID,
+            LEASE_TTL_MS
+          )
+        ) {
+          await advanceFocusTimer(getSettings());
+        }
+      } finally {
+        isTicking = false;
+      }
+    };
 
-    setTimerState(
-      createIdleFocusTimerState(
-        new Date(),
-        nextFocusDurationMs,
-        timerState.completedFocusCycles
-      )
-    );
-  }, [
-    hasHydrated,
-    resolvedPomodoroSettings,
-    setTimerState,
-    timerState.completedFocusCycles,
-    timerState.focusDurationMs,
-    timerState.phase,
-    timerState.status,
-  ]);
+    void tick();
+    const timer = window.setInterval(() => void tick(), 1000);
 
-  useFocusTimerEvents({
-    clearFocusSaveError,
-    pomodoroSettingsRef,
-    recordFocusSession,
-    setFocusSaveErrorMessage,
-    timerState,
-  });
-
-  useFocusTimerLeadershipLoop({
-    clearFocusSaveError,
-    instanceId: instanceIdRef.current,
-    pomodoroSettingsRef,
-    recordFocusSession,
-    setFocusSaveErrorMessage,
-    timerStatus: timerState.status,
-  });
+    return () => {
+      window.clearInterval(timer);
+      void window.desktop.releaseFocusTimerLeadership(INSTANCE_ID);
+    };
+  }, [status]);
 }

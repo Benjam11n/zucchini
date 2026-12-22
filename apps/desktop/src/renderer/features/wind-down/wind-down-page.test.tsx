@@ -2,137 +2,75 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import { createDefaultAppSettings } from "@/shared/domain/settings";
-import { createFramerMotionMock } from "@/test/fixtures/framer-motion-mock";
-
 import { WindDownPage } from "./wind-down-page";
 
-vi.mock(import("framer-motion"), (importOriginal) =>
-  createFramerMotionMock(importOriginal)
-);
-
-function createAsyncMock() {
-  return vi.fn(() => Promise.resolve());
-}
-
-function renderWindDownPage({
-  onCreateAction = createAsyncMock(),
-  onDeleteAction = createAsyncMock(),
-  onRenameAction = createAsyncMock(),
-  onToggleAction = vi.fn(),
-} = {}) {
+function renderPage() {
+  const onCommand = vi.fn().mockResolvedValue(true);
   render(
     <WindDownPage
-      actions={{
-        windDown: {
-          createAction: onCreateAction,
-          deleteAction: onDeleteAction,
-          renameAction: onRenameAction,
-          toggleAction: onToggleAction,
-        },
-      }}
-      viewModel={{
-        state: {
-          date: "2026-04-04",
-          dayStatus: null,
-          focusMinutes: 0,
-          habits: [],
-          settings: createDefaultAppSettings("Asia/Singapore"),
-          streak: {
-            availableFreezes: 0,
-            bestStreak: 0,
-            currentStreak: 0,
-            lastEvaluatedDate: null,
+      onCommand={onCommand}
+      windDown={{
+        actions: [
+          {
+            completed: false,
+            completedAt: null,
+            createdAt: "2026-04-04T00:00:00.000Z",
+            id: 3,
+            name: "Stretch",
+            sortOrder: 0,
           },
-          windDown: {
-            actions: [],
-            completedCount: 0,
-            date: "2026-04-04",
-            isComplete: false,
-            totalCount: 0,
-          },
-        },
+        ],
+        completedCount: 0,
+        date: "2026-04-04",
+        isComplete: false,
+        totalCount: 1,
       }}
     />
   );
+  return onCommand;
 }
 
 describe("WindDownPage", () => {
-  it("submits a new wind down action", async () => {
-    const onCreateAction = createAsyncMock();
+  it("creates an action and clears the form", async () => {
+    const onCommand = renderPage();
+    const nameInput = screen.getByLabelText("New wind down action");
 
-    renderWindDownPage({ onCreateAction });
-
-    fireEvent.change(screen.getByPlaceholderText("Read a book..."), {
-      target: { value: "Stretch" },
-    });
+    fireEvent.change(nameInput, { target: { value: "Read" } });
     fireEvent.click(screen.getByRole("button", { name: "Add action" }));
 
-    await waitFor(() => {
-      expect(onCreateAction).toHaveBeenCalledWith("Stretch");
+    expect(onCommand).toHaveBeenCalledWith({
+      payload: { name: "Read" },
+      type: "windDown.createAction",
     });
+    await waitFor(() => expect(nameInput).toHaveValue(""));
+  });
 
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText("Read a book...")).toHaveValue("");
+  it("renames an action", () => {
+    const onCommand = renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Stretch" }));
+    const nameInput = screen.getByLabelText("Name of Stretch");
+    fireEvent.change(nameInput, { target: { value: "Yoga" } });
+    fireEvent.blur(nameInput);
+
+    expect(onCommand).toHaveBeenCalledWith({
+      payload: { actionId: 3, name: "Yoga" },
+      type: "windDown.renameAction",
     });
   });
 
-  it("requires a second click to delete a wind down action", async () => {
-    const onDeleteAction = createAsyncMock();
-
-    render(
-      <WindDownPage
-        actions={{
-          windDown: {
-            createAction: createAsyncMock(),
-            deleteAction: onDeleteAction,
-            renameAction: createAsyncMock(),
-            toggleAction: vi.fn(),
-          },
-        }}
-        viewModel={{
-          state: {
-            date: "2026-04-04",
-            dayStatus: null,
-            focusMinutes: 0,
-            habits: [],
-            settings: createDefaultAppSettings("Asia/Singapore"),
-            streak: {
-              availableFreezes: 0,
-              bestStreak: 0,
-              currentStreak: 0,
-              lastEvaluatedDate: null,
-            },
-            windDown: {
-              actions: [
-                {
-                  completed: false,
-                  completedAt: null,
-                  createdAt: "2026-04-04T00:00:00.000Z",
-                  id: 3,
-                  name: "Stretch",
-                  sortOrder: 0,
-                },
-              ],
-              completedCount: 0,
-              date: "2026-04-04",
-              isComplete: false,
-              totalCount: 1,
-            },
-          },
-        }}
-      />
-    );
+  it("deletes an action on the second click", () => {
+    const onCommand = renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Stretch" }));
-    expect(onDeleteAction).not.toHaveBeenCalled();
-
+    expect(onCommand).not.toHaveBeenCalled();
     fireEvent.click(
-      screen.getByRole("button", { name: "Confirm delete Stretch" })
+      screen.getByRole("button", { name: "Confirm: Delete Stretch" })
     );
 
-    await waitFor(() => {
-      expect(onDeleteAction).toHaveBeenCalledWith(3);
+    expect(onCommand).toHaveBeenCalledWith({
+      payload: { actionId: 3 },
+      type: "windDown.deleteAction",
     });
   });
 });

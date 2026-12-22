@@ -1,9 +1,15 @@
+import { useEffect } from "react";
+
 import { WeeklyReviewDailyCadenceChart } from "@/renderer/features/weekly-review/components/weekly-review-daily-cadence-chart/weekly-review-daily-cadence-chart";
 import { WeeklyReviewHabitChart } from "@/renderer/features/weekly-review/components/weekly-review-habit-chart/weekly-review-habit-chart";
 import { WeeklyReviewHeroCard } from "@/renderer/features/weekly-review/components/weekly-review-hero-card/weekly-review-hero-card";
 import { WeeklyReviewMostMissedCard } from "@/renderer/features/weekly-review/components/weekly-review-most-missed-card/weekly-review-most-missed-card";
 import { WeeklyReviewTrendChart } from "@/renderer/features/weekly-review/components/weekly-review-trend-chart/weekly-review-trend-chart";
-import type { WeeklyReviewAsyncPhase } from "@/renderer/features/weekly-review/weekly-review.types";
+import {
+  loadWeeklyReviewOverview,
+  selectWeeklyReview,
+  useWeeklyReviewStore,
+} from "@/renderer/features/weekly-review/state/weekly-review-store";
 import {
   Card,
   CardContent,
@@ -12,34 +18,15 @@ import {
   CardTitle,
 } from "@/renderer/shared/components/ui/card";
 import { Spinner } from "@/renderer/shared/components/ui/spinner";
-import type { AppIpcError } from "@/shared/contracts/ipc/app-errors";
-import type {
-  WeeklyReview,
-  WeeklyReviewOverview,
-} from "@/shared/domain/weekly-review";
 
-interface WeeklyReviewSectionProps {
-  onSelectWeeklyReview: (weekStart: string) => void;
-  selectedWeeklyReview: WeeklyReview | null;
-  weeklyReviewError: AppIpcError | null;
-  weeklyReviewOverview: WeeklyReviewOverview | null;
-  weeklyReviewPhase: WeeklyReviewAsyncPhase;
-}
+export function WeeklyReviewSection() {
+  const { error, overview, review } = useWeeklyReviewStore();
 
-export function WeeklyReviewSection({
-  onSelectWeeklyReview,
-  selectedWeeklyReview,
-  weeklyReviewError,
-  weeklyReviewOverview,
-  weeklyReviewPhase,
-}: WeeklyReviewSectionProps) {
-  const review =
-    selectedWeeklyReview ?? weeklyReviewOverview?.latestReview ?? null;
+  useEffect(() => {
+    void loadWeeklyReviewOverview();
+  }, []);
 
-  if (
-    (weeklyReviewPhase === "idle" || weeklyReviewPhase === "loading") &&
-    !review
-  ) {
+  if (!overview && !error) {
     return (
       <Card>
         <CardContent className="flex items-center gap-3 px-6 py-8 text-sm text-muted-foreground">
@@ -51,7 +38,7 @@ export function WeeklyReviewSection({
   }
 
   if (!review) {
-    if (weeklyReviewError) {
+    if (error) {
       return (
         <Card>
           <CardHeader>
@@ -59,7 +46,7 @@ export function WeeklyReviewSection({
             <CardTitle>Could not load weekly review</CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
-            {weeklyReviewError.message}
+            {error}
           </CardContent>
         </Card>
       );
@@ -81,22 +68,21 @@ export function WeeklyReviewSection({
 
   return (
     <div className="grid gap-4">
-      {weeklyReviewError ? (
+      {error ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive">
-          {weeklyReviewError.message}
+          {error}
         </div>
       ) : null}
 
       <WeeklyReviewHeroCard
-        availableWeeks={weeklyReviewOverview?.availableWeeks ?? []}
-        isLoading={weeklyReviewPhase === "loading"}
-        onSelectWeek={onSelectWeeklyReview}
+        availableWeeks={overview?.availableWeeks ?? []}
+        onSelectWeek={selectWeeklyReview}
         review={review}
       />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <WeeklyReviewDailyCadenceChart review={review} />
-        <WeeklyReviewTrendChart trend={weeklyReviewOverview?.trend ?? []} />
+        <WeeklyReviewTrendChart trend={overview?.trend ?? []} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)]">

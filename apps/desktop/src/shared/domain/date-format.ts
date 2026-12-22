@@ -23,15 +23,6 @@ const formats = {
   shortTime: { hour: "numeric", minute: "2-digit" },
   shortWeekday: { weekday: "short" },
   weekdayHour24: { hour: "numeric", hourCycle: "h23", weekday: "short" },
-  zonedDateTimeParts: {
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-    minute: "2-digit",
-    month: "2-digit",
-    second: "2-digit",
-    year: "numeric",
-  },
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
 
 type DateFormat = keyof typeof formats;
@@ -57,7 +48,7 @@ function formatter(
   return nextFormatter;
 }
 
-export function formatDate(
+function formatDate(
   date: Date,
   format: DateFormat,
   locale?: string,

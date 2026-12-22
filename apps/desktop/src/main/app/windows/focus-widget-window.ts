@@ -1,91 +1,36 @@
-/**
- * Focus widget floating window creation.
- *
- * Creates a small, frameless, always-on-top BrowserWindow for the
- * Pomodoro timer widget. The window loads the same renderer with a
- * `?view=widget` query parameter so CSS and React can scope widget-
- * specific styles.
- */
-import path from "node:path";
+import type { BrowserWindow } from "electron";
 
-import { BrowserWindow, app } from "electron";
+import { createAppWindow } from "./app-window";
+import type { AppWindowLifecycle } from "./app-window";
+import { getDefaultFocusWidgetBounds } from "./focus-widget-bounds";
 
-import {
-  FOCUS_WIDGET_DEFAULT_HEIGHT,
-  FOCUS_WIDGET_DEFAULT_WIDTH,
-  getDefaultFocusWidgetBounds,
-} from "./focus-widget-bounds";
-import { getProductionAppUrl, loadWindowContent } from "./window-content";
-import { configureWindowSecurity } from "./window-security";
-
-interface CreateFocusWidgetWindowOptions {
-  iconPath?: string;
-  getIsQuitting: () => boolean;
-  onClosed: () => void;
-}
-
-export function createFocusWidgetWindow({
-  getIsQuitting,
-  iconPath,
-  onClosed,
-}: CreateFocusWidgetWindowOptions): BrowserWindow {
-  const preloadPath = path.join(__dirname, "preload.js");
+export function createFocusWidgetWindow(
+  lifecycle: AppWindowLifecycle
+): BrowserWindow {
   const bounds = getDefaultFocusWidgetBounds();
-  const windowOptions = {
-    alwaysOnTop: true,
-    backgroundColor: "#00000000",
-    frame: false,
-    fullscreenable: false,
-    height: bounds.height,
-    hiddenInMissionControl: true,
-    maximizable: false,
-    minHeight: FOCUS_WIDGET_DEFAULT_HEIGHT,
-    minWidth: FOCUS_WIDGET_DEFAULT_WIDTH,
-    minimizable: false,
-    resizable: false,
-    show: false,
-    skipTaskbar: true,
-    title: "Zucchini Focus Widget",
-    transparent: true,
-    webPreferences: {
-      contextIsolation: true,
-      navigateOnDragDrop: false,
-      nodeIntegration: false,
-      preload: preloadPath,
-      sandbox: true,
-      webSecurity: true,
+  const window = createAppWindow(
+    {
+      ...bounds,
+      alwaysOnTop: true,
+      backgroundColor: "#00000000",
+      frame: false,
+      fullscreenable: false,
+      hiddenInMissionControl: true,
+      maximizable: false,
+      minHeight: bounds.height,
+      minWidth: bounds.width,
+      minimizable: false,
+      resizable: false,
+      show: false,
+      skipTaskbar: true,
+      title: "Zucchini Focus Widget",
+      transparent: true,
     },
-    width: bounds.width,
-    x: bounds.x,
-    y: bounds.y,
-    ...(process.platform !== "darwin" && iconPath ? { icon: iconPath } : {}),
-  } satisfies Electron.BrowserWindowConstructorOptions;
-  const window = new BrowserWindow(windowOptions);
-  configureWindowSecurity(window, {
-    appIsPackaged: app.isPackaged,
-    productionAppUrl: getProductionAppUrl("?view=widget"),
-  });
+    lifecycle,
+    "?view=widget"
+  );
 
   window.setAlwaysOnTop(true, "floating");
-  window.once("ready-to-show", () => {
-    window.showInactive();
-  });
-  window.on("close", (event) => {
-    if (getIsQuitting()) {
-      return;
-    }
-
-    event.preventDefault();
-    window.hide();
-  });
-  window.on("closed", onClosed);
-
-  loadWindowContent({
-    appIsPackaged: app.isPackaged,
-    errorMessage: "Failed to load the focus widget window.",
-    search: "?view=widget",
-    window,
-  });
-
+  window.once("ready-to-show", () => window.showInactive());
   return window;
 }

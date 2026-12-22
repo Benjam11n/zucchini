@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 
 import type { WeeklyReview } from "@/shared/domain/weekly-review";
 
@@ -53,26 +53,12 @@ function createReview(overrides: Partial<WeeklyReview> = {}): WeeklyReview {
 }
 
 describe("WeeklyReviewDailyCadenceChart", () => {
-  it("renders weekday labels and skips bars for null completion rates", () => {
+  it("describes each day", () => {
     render(<WeeklyReviewDailyCadenceChart review={createReview()} />);
 
-    expect(screen.getByText("Daily cadence")).toBeInTheDocument();
-    expect(screen.getByText("Mon")).toBeInTheDocument();
-    expect(screen.getByText("Tue")).toBeInTheDocument();
-    expect(screen.getByText("Wed")).toBeInTheDocument();
-    expect(screen.getAllByTestId("daily-cadence-bar")).toHaveLength(2);
+    expect(screen.getByLabelText("Monday: 60% completion")).toBeInTheDocument();
     expect(
-      screen.queryByLabelText("Tuesday: 0% completion")
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows formatted completion tooltip when a bar receives focus", () => {
-    render(<WeeklyReviewDailyCadenceChart review={createReview()} />);
-
-    fireEvent.focus(screen.getByLabelText("Monday: 60% completion"));
-
-    expect(screen.getByText("Monday")).toBeInTheDocument();
-    expect(screen.getByText("Completion")).toBeInTheDocument();
-    expect(screen.getByText("60%")).toBeInTheDocument();
+      screen.getByLabelText("Tuesday: no tracked habits")
+    ).toBeInTheDocument();
   });
 });

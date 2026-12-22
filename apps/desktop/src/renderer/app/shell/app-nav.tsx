@@ -7,11 +7,22 @@ import {
   Settings2,
   Timer,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
-import { FeaturesCarouselDialog } from "@/renderer/app/shell/feature-highlights-dialog";
+import { FeatureHighlightsDialog } from "@/renderer/app/shell/feature-highlights-dialog";
+import type { AppTab } from "@/renderer/app/state/app-store";
 import { MASCOTS } from "@/renderer/assets/mascots";
 import { Button } from "@/renderer/shared/components/ui/button";
 import { TabsList, TabsTrigger } from "@/renderer/shared/components/ui/tabs";
+
+const TABS: { icon: LucideIcon; label: string; value: AppTab }[] = [
+  { icon: CalendarDays, label: "Today", value: "today" },
+  { icon: Timer, label: "Focus", value: "focus" },
+  { icon: MoonStar, label: "Wind Down", value: "windDown" },
+  { icon: Brain, label: "Insights", value: "insights" },
+  { icon: BarChart3, label: "History", value: "history" },
+  { icon: Settings2, label: "Settings", value: "settings" },
+];
 
 export function AppNav() {
   return (
@@ -29,88 +40,37 @@ export function AppNav() {
         </div>
 
         <TabsList className="hidden flex-col gap-2 rounded-none bg-transparent p-0 lg:flex">
-          <TabsTrigger
-            aria-label="Today"
-            className="size-14 border-border/70 bg-transparent p-0 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-            value="today"
-          >
-            <span className="sr-only">Today</span>
-            <CalendarDays className="size-5" />
-          </TabsTrigger>
-          <TabsTrigger
-            aria-label="Focus"
-            className="size-14 border-border/70 bg-transparent p-0 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-            value="focus"
-          >
-            <span className="sr-only">Focus</span>
-            <Timer className="size-5" />
-          </TabsTrigger>
-          <TabsTrigger
-            aria-label="Wind Down"
-            className="size-14 border-border/70 bg-transparent p-0 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-            value="windDown"
-          >
-            <span className="sr-only">Wind Down</span>
-            <MoonStar className="size-5" />
-          </TabsTrigger>
-          <TabsTrigger
-            aria-label="Insights"
-            className="size-14 border-border/70 bg-transparent p-0 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-            value="insights"
-          >
-            <span className="sr-only">Insights</span>
-            <Brain className="size-5" />
-          </TabsTrigger>
-          <TabsTrigger
-            aria-label="History"
-            className="size-14 border-border/70 bg-transparent p-0 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-            value="history"
-          >
-            <span className="sr-only">History</span>
-            <BarChart3 className="size-5" />
-          </TabsTrigger>
-          <TabsTrigger
-            aria-label="Settings"
-            className="size-14 border-border/70 bg-transparent p-0 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-            value="settings"
-          >
-            <span className="sr-only">Settings</span>
-            <Settings2 className="size-5" />
-          </TabsTrigger>
+          {TABS.map(({ icon: Icon, label, value }) => (
+            <TabsTrigger
+              aria-label={label}
+              className="size-14 border-border/70 bg-transparent p-0 data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+              key={value}
+              value={value}
+            >
+              <Icon className="size-5" />
+            </TabsTrigger>
+          ))}
         </TabsList>
 
         <div className="flex flex-1 justify-center lg:hidden">
           <TabsList className="grid w-full max-w-5xl grid-cols-6 bg-muted/80 p-1">
-            <TabsTrigger className="gap-1.5 px-2 sm:px-3" value="today">
-              <CalendarDays className="size-4 shrink-0" />
-              <span className="hidden md:inline">Today</span>
-            </TabsTrigger>
-            <TabsTrigger className="gap-1.5 px-2 sm:px-3" value="focus">
-              <Timer className="size-4 shrink-0" />
-              <span className="hidden md:inline">Focus</span>
-            </TabsTrigger>
-            <TabsTrigger className="gap-1.5 px-2 sm:px-3" value="windDown">
-              <MoonStar className="size-4 shrink-0" />
-              <span className="hidden md:inline">Wind Down</span>
-            </TabsTrigger>
-            <TabsTrigger className="gap-1.5 px-2 sm:px-3" value="insights">
-              <Brain className="size-4 shrink-0" />
-              <span className="hidden md:inline">Insights</span>
-            </TabsTrigger>
-            <TabsTrigger className="gap-1.5 px-2 sm:px-3" value="history">
-              <BarChart3 className="size-4 shrink-0" />
-              <span className="hidden md:inline">History</span>
-            </TabsTrigger>
-            <TabsTrigger className="gap-1.5 px-2 sm:px-3" value="settings">
-              <Settings2 className="size-4 shrink-0" />
-              <span className="hidden md:inline">Settings</span>
-            </TabsTrigger>
+            {TABS.map(({ icon: Icon, label, value }) => (
+              <TabsTrigger
+                aria-label={label}
+                className="gap-1.5 px-2 sm:px-3"
+                key={value}
+                value={value}
+              >
+                <Icon className="size-4 shrink-0" />
+                <span className="hidden md:inline">{label}</span>
+              </TabsTrigger>
+            ))}
           </TabsList>
         </div>
       </div>
 
       <div className="mt-auto hidden justify-center pt-6 lg:flex">
-        <FeaturesCarouselDialog
+        <FeatureHighlightsDialog
           trigger={
             <Button
               aria-label="Open feature highlights"

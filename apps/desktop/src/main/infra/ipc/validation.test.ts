@@ -6,7 +6,6 @@ import {
   IpcValidationError,
   validateAppCommand,
   validateAppQuery,
-  validateNotificationIconFilename,
 } from "./validation";
 
 function parseCommandPayload(type: string, payload: unknown) {
@@ -51,7 +50,7 @@ describe("ipc validation", () => {
   it("accepts valid app settings payloads", () => {
     expect(
       validateAppSettings({
-        ...createDefaultAppSettings("Asia/Singapore"),
+        ...createDefaultAppSettings(),
         minimizeToTray: true,
         resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
         toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
@@ -59,25 +58,13 @@ describe("ipc validation", () => {
     ).toMatchObject({
       minimizeToTray: true,
       reminderSnoozeMinutes: 15,
-      timezone: "Asia/Singapore",
     });
-  });
-
-  it("rejects invalid timezones with a typed ipc validation error", () => {
-    expect(() =>
-      validateAppSettings({
-        ...createDefaultAppSettings("Asia/Singapore"),
-        resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
-        timezone: "Mars/Colony",
-        toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
-      })
-    ).toThrow(IpcValidationError);
   });
 
   it("rejects focus durations longer than 60 minutes", () => {
     expect(() =>
       validateAppSettings({
-        ...createDefaultAppSettings("Asia/Singapore"),
+        ...createDefaultAppSettings(),
         focusDefaultDurationSeconds: 3601,
         resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
         toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
@@ -88,7 +75,7 @@ describe("ipc validation", () => {
   it("rejects long breaks shorter than short breaks", () => {
     expect(() =>
       validateAppSettings({
-        ...createDefaultAppSettings("Asia/Singapore"),
+        ...createDefaultAppSettings(),
         focusLongBreakSeconds: 4 * 60,
         resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
         toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
@@ -99,7 +86,7 @@ describe("ipc validation", () => {
   it("rejects duplicate global focus timer shortcuts", () => {
     expect(() =>
       validateAppSettings({
-        ...createDefaultAppSettings("Asia/Singapore"),
+        ...createDefaultAppSettings(),
         resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
         toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
       })
@@ -107,7 +94,7 @@ describe("ipc validation", () => {
   });
 
   it("accepts category preferences with supported icon fields", () => {
-    const settings = createDefaultAppSettings("Asia/Singapore");
+    const settings = createDefaultAppSettings();
 
     expect(
       validateAppSettings({
@@ -124,7 +111,7 @@ describe("ipc validation", () => {
   });
 
   it("rejects unsupported category icon ids", () => {
-    const settings = createDefaultAppSettings("Asia/Singapore");
+    const settings = createDefaultAppSettings();
 
     expect(() =>
       validateAppSettings({
@@ -142,12 +129,6 @@ describe("ipc validation", () => {
 
   it("rejects duplicate habit ids in reorder payloads", () => {
     expect(() => validateReorderHabitIds([1, 1, 2])).toThrow(
-      IpcValidationError
-    );
-  });
-
-  it("rejects unsafe notification icon filenames", () => {
-    expect(() => validateNotificationIconFilename("../secrets.png")).toThrow(
       IpcValidationError
     );
   });

@@ -1,68 +1,103 @@
-import type { PersistedFocusTimerState } from "@/renderer/features/focus/focus.types";
-import {
-  ACTIVE_SEGMENT_CLASS,
-  createRoadmapSegments,
-  formatRoadmapDuration,
-  getActiveSegmentKey,
-  getTickLabels,
-  SEGMENT_TONE_CLASS,
-} from "@/renderer/features/focus/lib/pomodoro-roadmap-view";
+import { cn } from "@/renderer/shared/lib/class-names";
+import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 import type { PomodoroTimerSettings } from "@/shared/domain/settings";
 
-interface PomodoroRoadmapCardProps {
-  settings: PomodoroTimerSettings;
-  timerState: PersistedFocusTimerState;
+const TONE_CLASS_NAMES = {
+  focus: { active: "ring-2 ring-emerald-200/80", bar: "bg-emerald-400/90" },
+  longBreak: { active: "ring-2 ring-orange-200/80", bar: "bg-orange-400/90" },
+  shortBreak: { active: "ring-2 ring-amber-200/80", bar: "bg-amber-400/90" },
+};
+
+interface RoadmapSegment {
+  key: string;
+  label: string;
+  seconds: number;
+  tone: keyof typeof TONE_CLASS_NAMES;
+}
+
+const formatMinutes = (seconds: number) => `${Math.round(seconds / 60)}m`;
+
+/** One full set: focus blocks with short breaks between, then a long break. */
+function createSegments(settings: PomodoroTimerSettings): RoadmapSegment[] {
+  const cycles = settings.focusCyclesBeforeLongBreak;
+
+  return Array.from({ length: cycles }, (_, index): RoadmapSegment[] => [
+    {
+      key: `focus-${index + 1}`,
+      label: `Focus ${index + 1}`,
+      seconds: settings.focusDefaultDurationSeconds,
+      tone: "focus",
+    },
+    index + 1 < cycles
+      ? {
+          key: `short-${index + 1}`,
+          label: "Short break",
+          seconds: settings.focusShortBreakSeconds,
+          tone: "shortBreak",
+        }
+      : {
+          key: "long",
+          label: "Long break",
+          seconds: settings.focusLongBreakSeconds,
+          tone: "longBreak",
+        },
+  ]).flat();
+}
+
+function getActiveKey(
+  { breakVariant, completedFocusCycles, phase }: PersistedFocusTimerState,
+  cycles: number
+): string {
+  if (phase === "focus") {
+    return `focus-${Math.min(completedFocusCycles + 1, cycles)}`;
+  }
+  return breakVariant === "long" ? "long" : `short-${completedFocusCycles}`;
 }
 
 export function PomodoroRoadmapCard({
   settings,
   timerState,
-}: PomodoroRoadmapCardProps) {
-  const segments = createRoadmapSegments(settings);
-  const activeKey = getActiveSegmentKey(
+}: {
+  settings: PomodoroTimerSettings;
+  timerState: PersistedFocusTimerState;
+}) {
+  const segments = createSegments(settings);
+  const activeKey = getActiveKey(
     timerState,
     settings.focusCyclesBeforeLongBreak
   );
-  const totalSetDurationMs = segments.reduce(
-    (totalDuration, segment) => totalDuration + segment.durationMs,
-    0
-  );
-  const tickLabels = getTickLabels(segments);
+  const getSecondsUntil = (segmentCount: number) =>
+    segments
+      .slice(0, segmentCount)
+      .reduce((total, { seconds }) => total + seconds, 0);
+  const totalSeconds = getSecondsUntil(segments.length);
 
   return (
-    <div className="space-y-2.5">
-      <div className="overflow-hidden rounded-xl border border-border/60 bg-background/40 p-2.5">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-foreground">
-            Total set: {formatRoadmapDuration(totalSetDurationMs)}
-          </p>
-        </div>
+    <div className="overflow-hidden rounded-xl border border-border/60 bg-background/40 p-2.5">
+      <p className="mb-2 text-sm font-semibold">
+        Total set: {formatMinutes(totalSeconds)}
+      </p>
 
-        <div className="flex h-5 items-stretch overflow-hidden rounded-xl bg-muted/20">
-          {segments.map((segment) => (
-            <div
-              aria-label={`${segment.label} ${formatRoadmapDuration(segment.durationMs)}`}
-              className={`min-w-2 self-stretch ${SEGMENT_TONE_CLASS[segment.tone]} ${
-                segment.key === activeKey
-                  ? ACTIVE_SEGMENT_CLASS[segment.tone]
-                  : ""
-              }`}
-              key={segment.key}
-              style={{
-                width: `${(segment.durationMs / totalSetDurationMs) * 100}%`,
-              }}
-              title={`${segment.label} · ${formatRoadmapDuration(segment.durationMs)}`}
-            />
-          ))}
-        </div>
+      <div className="flex h-5 overflow-hidden rounded-xl bg-muted/20">
+        {segments.map(({ key, label, seconds, tone }) => (
+          <div
+            className={cn(
+              "min-w-2",
+              TONE_CLASS_NAMES[tone].bar,
+              key === activeKey && TONE_CLASS_NAMES[tone].active
+            )}
+            key={key}
+            style={{ width: `${(seconds / totalSeconds) * 100}%` }}
+            title={`${label} · ${formatMinutes(seconds)}`}
+          />
+        ))}
+      </div>
 
-        <div className="mt-2 flex items-start justify-between gap-2 text-[11px] text-muted-foreground">
-          {tickLabels.map((tick) => (
-            <span className="shrink-0" key={tick.key}>
-              {tick.label}
-            </span>
-          ))}
-        </div>
+      <div className="mt-2 flex justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>0m</span>
+        {segments.map(({ key }, index) => (
+          <span key={key}>{formatMinutes(getSecondsUntil(index + 1))}</span>
+        ))}
       </div>
     </div>
   );

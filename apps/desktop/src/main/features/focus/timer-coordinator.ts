@@ -1,84 +1,44 @@
 /**
- * Focus timer coordinator for the main process.
- *
- * Manages two cross-window concerns that need serialization:
- * 1. **Leadership claims** — TTL-based mutex so only one window instance
- *    owns the running timer at a time.
- * 2. **Cycle completion dedup** — prevents the same Pomodoro cycle from
- *    being recorded twice when multiple windows race.
- *
- * Created once at app startup and shared across all IPC handlers.
+ * Serializes focus timer work across windows: only one window owns the running
+ * timer at a time, and each completed cycle is recorded once.
  */
-export interface FocusTimerCoordinator {
-  claimCycleCompletion: (cycleId: string) => boolean;
-  claimLeadership: (instanceId: string, ttlMs: number) => boolean;
-  releaseLeadership: (instanceId: string) => void;
-}
+export type FocusTimerCoordinator = ReturnType<
+  typeof createFocusTimerCoordinator
+>;
 
-interface FocusTimerLeader {
-  expiresAt: number;
-  instanceId: string;
-}
-
-const COMPLETED_CYCLE_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAX_COMPLETED_CYCLES = 256;
 
-export function createFocusTimerCoordinator(
-  now: () => number = () => Date.now()
-): FocusTimerCoordinator {
-  let leader: FocusTimerLeader | null = null;
-  const completedCycles = new Map<string, number>();
-
-  function pruneCompletedCycles(currentTime: number) {
-    for (const [cycleId, completedAt] of completedCycles) {
-      if (currentTime - completedAt > COMPLETED_CYCLE_RETENTION_MS) {
-        completedCycles.delete(cycleId);
-      }
-    }
-
-    if (completedCycles.size <= MAX_COMPLETED_CYCLES) {
-      return;
-    }
-
-    const oldestCycles = [...completedCycles.entries()]
-      .toSorted((left, right) => left[1] - right[1])
-      .slice(0, completedCycles.size - MAX_COMPLETED_CYCLES);
-
-    for (const [cycleId] of oldestCycles) {
-      completedCycles.delete(cycleId);
-    }
-  }
+export function createFocusTimerCoordinator() {
+  let leader: { expiresAt: number; instanceId: string } | null = null;
+  const completedCycles = new Set<string>();
 
   return {
-    claimCycleCompletion(cycleId) {
-      const currentTime = now();
-      pruneCompletedCycles(currentTime);
-
+    claimCycleCompletion(cycleId: string): boolean {
       if (completedCycles.has(cycleId)) {
         return false;
       }
 
-      completedCycles.set(cycleId, currentTime);
+      completedCycles.add(cycleId);
+      if (completedCycles.size > MAX_COMPLETED_CYCLES) {
+        const [oldest = cycleId] = completedCycles;
+        completedCycles.delete(oldest);
+      }
       return true;
     },
-    claimLeadership(instanceId, ttlMs) {
-      const currentTime = now();
-
+    claimLeadership(instanceId: string, ttlMs: number): boolean {
+      const now = Date.now();
       if (
         leader &&
         leader.instanceId !== instanceId &&
-        leader.expiresAt > currentTime
+        leader.expiresAt > now
       ) {
         return false;
       }
 
-      leader = {
-        expiresAt: currentTime + ttlMs,
-        instanceId,
-      };
+      leader = { expiresAt: now + ttlMs, instanceId };
       return true;
     },
-    releaseLeadership(instanceId) {
+    releaseLeadership(instanceId: string): void {
       if (leader?.instanceId === instanceId) {
         leader = null;
       }

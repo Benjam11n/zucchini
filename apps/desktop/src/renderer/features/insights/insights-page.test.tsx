@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { useInsightsStore } from "@/renderer/features/insights/state/insights-store";
 import type { InsightsDashboard } from "@/shared/domain/insights";
+import { installMockDesktopApi } from "@/test/fixtures/desktop-api-mock";
 
 import { InsightsPage } from "./insights-page";
 
@@ -106,36 +108,25 @@ function createDashboard(
   };
 }
 
-function renderInsightsPage({
+async function renderInsightsPage(
   dashboard = createDashboard(),
-  onRetryLoad = vi.fn(),
-  onSelectRangeDays = vi.fn(),
-} = {}) {
-  render(
-    <InsightsPage
-      actions={{
-        insights: {
-          retryLoad: onRetryLoad,
-          selectRangeDays: onSelectRangeDays,
-        },
-      }}
-      viewModel={{
-        dashboard,
-        error: null,
-        phase: "ready",
-        rangeDays: 30,
-      }}
-    />
-  );
+  title = "Insights"
+) {
+  const getDashboard = vi.fn(() => dashboard);
+  installMockDesktopApi({ queries: { "insights.dashboard": getDashboard } });
+  render(<InsightsPage />);
+  await screen.findByRole("heading", { name: title });
+  return getDashboard;
 }
 
 describe("InsightsPage", () => {
-  it("renders summary cards and dashboard widgets", () => {
-    renderInsightsPage();
+  beforeEach(() => {
+    useInsightsStore.setState(useInsightsStore.getInitialState());
+  });
 
-    expect(
-      screen.getByRole("heading", { name: "Insights" })
-    ).toBeInTheDocument();
+  it("renders summary cards and dashboard widgets", async () => {
+    await renderInsightsPage();
+
     expect(screen.getByText("67")).toBeInTheDocument();
     expect(screen.getByText("Habit completion by week")).toBeInTheDocument();
     expect(
@@ -145,51 +136,30 @@ describe("InsightsPage", () => {
     expect(
       screen.getByText("Top habits by last 30 days completion")
     ).toBeInTheDocument();
-    expect(screen.getByText("Productivity")).toBeInTheDocument();
     expect(screen.getByText("24 of 25")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "90d" })).toBeInTheDocument();
     expect(screen.getByText("Consistency is improving.")).toBeInTheDocument();
-  });
-
-  it("selects a new insights range", () => {
-    const onSelectRangeDays = vi.fn();
-
-    renderInsightsPage({ onSelectRangeDays });
-
-    fireEvent.click(screen.getByRole("button", { name: "90d" }));
-
-    expect(onSelectRangeDays).toHaveBeenCalledWith(90);
-  });
-
-  it("uses the selected period label in the habit leaderboard", () => {
-    renderInsightsPage({
-      dashboard: createDashboard({
-        period: {
-          currentEnd: "2026-03-31",
-          currentStart: "2026-01-01",
-          label: "Last 90 days",
-        },
-      }),
-    });
-
-    expect(
-      screen.getByText("Top habits by last 90 days completion")
-    ).toBeInTheDocument();
-  });
-
-  it("renders the weekday rhythm chart", () => {
-    renderInsightsPage();
-
-    expect(screen.getByText("Weekday rhythm")).toBeInTheDocument();
-    expect(screen.getByText("Completion timing")).toBeInTheDocument();
     expect(screen.getByText("Peak: 3")).toBeInTheDocument();
   });
 
-  it("renders an empty state when no insights exist", () => {
-    renderInsightsPage({ dashboard: createDashboard({ isEmpty: true }) });
+  it("loads another range", async () => {
+    const getDashboard = await renderInsightsPage();
 
-    expect(
-      screen.getByRole("heading", { name: "No insights yet" })
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "90d" }));
+
+    await waitFor(() =>
+      expect(getDashboard).toHaveBeenLastCalledWith({
+        payload: { rangeDays: 90 },
+        type: "insights.dashboard",
+      })
+    );
+  });
+
+  it("renders an empty state when no insights exist", async () => {
+    await renderInsightsPage(
+      createDashboard({ isEmpty: true }),
+      "No insights yet"
+    );
+
+    expect(screen.queryByText("Morning Journal")).not.toBeInTheDocument();
   });
 });

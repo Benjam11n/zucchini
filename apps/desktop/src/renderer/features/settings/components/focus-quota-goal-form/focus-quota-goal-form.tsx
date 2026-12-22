@@ -1,117 +1,63 @@
-import { useForm } from "@tanstack/react-form";
 import { Archive } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "@/renderer/shared/components/ui/button";
 import { ConfirmIconButton } from "@/renderer/shared/components/ui/confirm-icon-button";
 import { Input } from "@/renderer/shared/components/ui/input";
 import { Label } from "@/renderer/shared/components/ui/label";
-import { getFocusQuotaTargetMinutesBounds } from "@/shared/domain/goal";
-import type {
-  FocusQuotaGoalWithStatus,
-  GoalFrequency,
-  GOAL_FREQUENCY_DEFINITIONS,
-} from "@/shared/domain/goal";
+import { FOCUS_QUOTA_MINUTES_RANGE } from "@/shared/domain/goal";
+import type { GoalFrequency } from "@/shared/domain/goal";
+
+const FREQUENCY_LABELS = { monthly: "Monthly", weekly: "Weekly" };
 
 interface FocusQuotaGoalFormProps {
-  archiveButtonVariant: "destructive" | "ghost";
-  definition: (typeof GOAL_FREQUENCY_DEFINITIONS)[number];
-  goal: FocusQuotaGoalWithStatus | undefined;
-  onArchiveGoal: (goalId: number) => Promise<void>;
-  onArchiveGoalStart?: (goal: FocusQuotaGoalWithStatus) => void;
-  onSaveGoal: (
-    frequency: GoalFrequency,
-    targetMinutes: number
-  ) => Promise<void>;
+  frequency: GoalFrequency;
+  onArchive: () => void;
+  onSave: (targetMinutes: number) => void;
+  targetMinutes: number | undefined;
 }
 
 export function FocusQuotaGoalForm({
-  archiveButtonVariant,
-  definition,
-  goal,
-  onArchiveGoal,
-  onArchiveGoalStart,
-  onSaveGoal,
+  frequency,
+  onArchive,
+  onSave,
+  targetMinutes,
 }: FocusQuotaGoalFormProps) {
-  const inputId = `focus-quota-${definition.value}`;
-  const form = useForm({
-    defaultValues: {
-      minutes: goal ? `${goal.targetMinutes}` : "",
-    },
-    onSubmit: async ({ value }) => {
-      const targetMinutes = Number(value.minutes);
-      const { max, min } = getFocusQuotaTargetMinutesBounds(definition.value);
-
-      if (
-        !Number.isInteger(targetMinutes) ||
-        targetMinutes < min ||
-        targetMinutes > max
-      ) {
-        return;
-      }
-
-      await onSaveGoal(definition.value, targetMinutes);
-    },
-  });
+  const [minutes, setMinutes] = useState(targetMinutes?.toString() ?? "");
+  const inputId = `focus-quota-${frequency}`;
+  const label = FREQUENCY_LABELS[frequency];
 
   return (
     <form
       className="grid gap-2"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        await form.handleSubmit();
+        onSave(Number(minutes));
       }}
     >
-      <Label className="min-w-0 text-sm font-medium" htmlFor={inputId}>
-        {definition.label}
-      </Label>
-
+      <Label htmlFor={inputId}>{label}</Label>
       <div className="flex items-center gap-2">
-        <form.Field name="minutes">
-          {(field) => (
-            <div className="flex-1">
-              <Input
-                aria-label={`${definition.label} focus quota in minutes`}
-                className="h-9"
-                id={inputId}
-                min="30"
-                name="minutes"
-                onBlur={field.handleBlur}
-                onChange={(event) => {
-                  field.handleChange(event.target.value);
-                }}
-                placeholder="Minutes"
-                step="1"
-                type="number"
-                value={field.state.value}
-              />
-            </div>
-          )}
-        </form.Field>
-        {goal ? (
+        <Input
+          {...FOCUS_QUOTA_MINUTES_RANGE[frequency]}
+          aria-label={`${label} focus quota in minutes`}
+          className="h-9 flex-1"
+          id={inputId}
+          onChange={(event) => setMinutes(event.target.value)}
+          placeholder="Minutes"
+          required
+          type="number"
+          value={minutes}
+        />
+        {targetMinutes === undefined ? null : (
           <ConfirmIconButton
-            confirmLabel={`Confirm archive ${definition.label} focus quota`}
-            icon={<Archive className="size-4" />}
-            idleLabel={`Archive ${definition.label} focus quota`}
-            onConfirm={async () => {
-              await onArchiveGoal(goal.id);
-              onArchiveGoalStart?.(goal);
-            }}
-            resetKey={goal.id}
-            size="sm"
-            variant={archiveButtonVariant}
+            icon={Archive}
+            label={`Archive ${label} focus quota`}
+            onConfirm={onArchive}
           />
-        ) : null}
-        <form.Subscribe>
-          {(state) => (
-            <Button
-              className="h-9 px-3"
-              disabled={state.isSubmitting || state.values.minutes === ""}
-              type="submit"
-            >
-              {goal ? "Save" : "Add"}
-            </Button>
-          )}
-        </form.Subscribe>
+        )}
+        <Button className="h-9 px-3" disabled={minutes === ""} type="submit">
+          {targetMinutes === undefined ? "Add" : "Save"}
+        </Button>
       </div>
     </form>
   );

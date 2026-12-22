@@ -1,143 +1,132 @@
 import { WeeklyReviewChartCard } from "@/renderer/features/weekly-review/components/weekly-review-chart-card/weekly-review-chart-card";
-import { ChartContainer } from "@/renderer/shared/components/ui/chart-container";
-import { ChartLegend } from "@/renderer/shared/components/ui/chart-legend";
-import { ChartTooltipContent } from "@/renderer/shared/components/ui/chart-tooltip-content";
-import type { ChartConfig } from "@/renderer/shared/components/ui/chart-types";
-import { LineChart } from "@/renderer/shared/components/ui/line-chart";
+import { Tooltip } from "@/renderer/shared/components/ui/tooltip";
+import { formatDateKey } from "@/shared/domain/date-format";
 import type { WeeklyReviewTrendPoint } from "@/shared/domain/weekly-review";
 
-const chartConfig = {
-  completionRate: {
-    color: "var(--color-chart-2)",
-    label: "Weekly completion",
-  },
-  focusMinutes: {
-    color: "var(--color-chart-4)",
-    label: "Focus minutes",
-  },
-} satisfies ChartConfig;
+const WIDTH = 640;
+const HEIGHT = 240;
+const PLOT = { bottom: 210, left: 44, right: 596, top: 10 };
+const COMPLETION_COLOR = "var(--color-chart-2)";
+const FOCUS_COLOR = "var(--color-chart-4)";
 
-const CHART_SIZE = {
-  height: 220,
-  width: 640,
-};
-const CHART_PADDING = {
-  bottom: 28,
-  left: 44,
-  right: 44,
-  top: 10,
-};
-const COMPLETION_TICKS = [0, 25, 50, 75, 100] as const;
+const getY = (share: number) => PLOT.bottom - share * (PLOT.bottom - PLOT.top);
 
-function getFocusTicks(maxFocusMinutes: number): number[] {
-  if (maxFocusMinutes <= 0) {
-    return [0];
-  }
-
-  const midpoint = Math.round(maxFocusMinutes / 2);
-
-  return [...new Set([0, midpoint, maxFocusMinutes])];
-}
-
-interface WeeklyReviewTrendChartDatum extends WeeklyReviewTrendPoint {
-  id: string;
-}
-
-interface WeeklyReviewTrendChartProps {
-  trend: WeeklyReviewTrendPoint[];
-}
-
-export function WeeklyReviewTrendChart({ trend }: WeeklyReviewTrendChartProps) {
-  const maxFocusMinutes = Math.max(
-    0,
-    ...trend.map((point) => point.focusMinutes)
+function LegendItem({ color, label }: { color: string; label: string }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span
+        className="h-1.5 w-5 rounded-full"
+        style={{ backgroundColor: color }}
+      />
+      {label}
+    </span>
   );
-  const chartData: WeeklyReviewTrendChartDatum[] = trend.map((point) => ({
-    ...point,
-    id: point.weekStart,
+}
+
+export function WeeklyReviewTrendChart({
+  trend,
+}: {
+  trend: WeeklyReviewTrendPoint[];
+}) {
+  const maxFocusMinutes = Math.max(
+    1,
+    ...trend.map(({ focusMinutes }) => focusMinutes)
+  );
+  const columnWidth = (PLOT.right - PLOT.left) / trend.length;
+  const weeks = trend.map((week, index) => ({
+    ...week,
+    completionY: getY(week.completionRate / 100),
+    focusY: getY(week.focusMinutes / maxFocusMinutes),
+    x: PLOT.left + columnWidth * (index + 0.5),
   }));
 
   return (
     <WeeklyReviewChartCard
       action={
-        <ChartLegend
-          items={[
-            {
-              color: chartConfig.completionRate.color,
-              label: chartConfig.completionRate.label,
-            },
-            {
-              color: chartConfig.focusMinutes.color,
-              label: chartConfig.focusMinutes.label,
-            },
-          ]}
-        />
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <LegendItem color={COMPLETION_COLOR} label="Weekly completion" />
+          <LegendItem color={FOCUS_COLOR} label="Focus minutes" />
+        </div>
       }
       title="Trend line"
     >
-      <ChartContainer config={chartConfig}>
-        <LineChart
-          ariaLabel="Weekly review trend chart"
-          data={chartData}
-          defaultSize={CHART_SIZE}
-          linearScaleMax={maxFocusMinutes}
-          padding={CHART_PADDING}
-          percentAxis={{
-            formatTick: (tick) => `${tick}%`,
-            ticks: COMPLETION_TICKS,
-          }}
-          renderTooltip={({ activeDatum, style }) => (
-            <div className="pointer-events-none absolute" style={style}>
-              <ChartTooltipContent
-                active={activeDatum !== null}
-                formatter={(value, name) =>
-                  name === chartConfig.completionRate.label
-                    ? `${value}%`
-                    : value
-                }
-                label={activeDatum?.label}
-                payload={[
-                  {
-                    color: "var(--color-focusMinutes)",
-                    dataKey: "focusMinutes",
-                    name: chartConfig.focusMinutes.label,
-                    value: activeDatum?.focusMinutes ?? 0,
-                  },
-                  {
-                    color: "var(--color-completionRate)",
-                    dataKey: "completionRate",
-                    name: chartConfig.completionRate.label,
-                    value: activeDatum?.completionRate ?? 0,
-                  },
-                ]}
-              />
-            </div>
-          )}
-          rightAxis={{
-            ticks: getFocusTicks(maxFocusMinutes),
-          }}
-          series={[
-            {
-              ariaLabel: (point, value) =>
-                `${point.label}: ${value} focus minutes`,
-              color: "var(--color-focusMinutes)",
-              lineTestId: "trend-focus-line",
-              markerTestId: "trend-focus-dot",
-              scale: "linear",
-              value: (point) => point.focusMinutes,
-            },
-            {
-              ariaLabel: (point, value) =>
-                `${point.label}: ${value}% weekly completion`,
-              color: "var(--color-completionRate)",
-              lineTestId: "trend-completion-line",
-              markerTestId: "trend-completion-dot",
-              scale: "percent",
-              value: (point) => point.completionRate,
-            },
-          ]}
-        />
-      </ChartContainer>
+      <svg
+        aria-label="Weekly completion and focus minutes"
+        className="w-full text-xs text-muted-foreground"
+        fill="currentColor"
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      >
+        {[0, 0.5, 1].map((share) => (
+          <g dominantBaseline="middle" key={share}>
+            <line
+              stroke="var(--border)"
+              strokeDasharray="3 3"
+              x1={PLOT.left}
+              x2={PLOT.right}
+              y1={getY(share)}
+              y2={getY(share)}
+            />
+            <text textAnchor="end" x={PLOT.left - 8} y={getY(share)}>
+              {share * 100}%
+            </text>
+            <text x={PLOT.right + 8} y={getY(share)}>
+              {Math.round(share * maxFocusMinutes)}
+            </text>
+          </g>
+        ))}
+
+        <g fill="none" strokeLinejoin="round" strokeWidth={3}>
+          <polyline
+            points={weeks.map(({ focusY, x }) => `${x},${focusY}`).join(" ")}
+            stroke={FOCUS_COLOR}
+          />
+          <polyline
+            points={weeks
+              .map(({ completionY, x }) => `${x},${completionY}`)
+              .join(" ")}
+            stroke={COMPLETION_COLOR}
+          />
+        </g>
+
+        {weeks.map((week) => {
+          const description = `${week.label}: ${week.completionRate}% completion, ${week.focusMinutes} focus minutes`;
+
+          return (
+            <Tooltip content={description} key={week.weekStart}>
+              <g
+                aria-label={description}
+                className="outline-none focus-visible:stroke-ring"
+                role="img"
+                // Shows the tooltip to keyboard users.
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                tabIndex={0}
+              >
+                <rect
+                  fill="transparent"
+                  height={PLOT.bottom - PLOT.top}
+                  stroke="none"
+                  width={columnWidth}
+                  x={week.x - columnWidth / 2}
+                  y={PLOT.top}
+                />
+                <circle cx={week.x} cy={week.focusY} fill={FOCUS_COLOR} r={4} />
+                <circle
+                  cx={week.x}
+                  cy={week.completionY}
+                  fill={COMPLETION_COLOR}
+                  r={4}
+                />
+              </g>
+            </Tooltip>
+          );
+        })}
+
+        {weeks.map(({ weekStart, x }) => (
+          <text key={weekStart} textAnchor="middle" x={x} y={HEIGHT - 8}>
+            {formatDateKey(weekStart, "shortDate")}
+          </text>
+        ))}
+      </svg>
     </WeeklyReviewChartCard>
   );
 }

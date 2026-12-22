@@ -20,26 +20,23 @@ import { WeeklyReviewHeroStat } from "../weekly-review-hero-stat/weekly-review-h
 
 interface WeeklyReviewHeroCardProps {
   availableWeeks: WeeklyReviewListItem[];
-  isLoading: boolean;
   onSelectWeek: (weekStart: string) => void;
   review: WeeklyReview;
 }
 
 export function WeeklyReviewHeroCard({
   availableWeeks,
-  isLoading,
   onSelectWeek,
   review,
 }: WeeklyReviewHeroCardProps) {
   const currentIndex = availableWeeks.findIndex(
     (week) => week.weekStart === review.weekStart
   );
-  const newerWeek =
-    currentIndex > 0 ? availableWeeks[currentIndex - 1] : undefined;
+  const newerWeek = availableWeeks[currentIndex - 1];
   const olderWeek =
-    currentIndex === -1 ? undefined : availableWeeks[currentIndex + 1];
+    currentIndex === -1 ? null : availableWeeks[currentIndex + 1];
 
-  const STATS = [
+  const stats = [
     {
       icon: TrendingUp,
       label: "Completed",
@@ -89,19 +86,15 @@ export function WeeklyReviewHeroCard({
 
           <div className="flex flex-col gap-5 rounded-2xl border border-border/40 bg-zinc-500/5 p-5">
             <div className="grid grid-cols-5 gap-4 sm:gap-6">
-              {STATS.map((stat) => (
+              {stats.map((stat) => (
                 <WeeklyReviewHeroStat key={stat.label} {...stat} />
               ))}
             </div>
 
             <div className="flex items-center justify-between gap-4 border-t border-border/40 pt-4">
               <Button
-                disabled={!olderWeek || isLoading}
-                onClick={() => {
-                  if (olderWeek) {
-                    onSelectWeek(olderWeek.weekStart);
-                  }
-                }}
+                disabled={!olderWeek}
+                onClick={() => olderWeek && onSelectWeek(olderWeek.weekStart)}
                 size="sm"
                 variant="outline"
                 className="h-8"
@@ -118,12 +111,8 @@ export function WeeklyReviewHeroCard({
                 chances
               </div>
               <Button
-                disabled={!newerWeek || isLoading}
-                onClick={() => {
-                  if (newerWeek) {
-                    onSelectWeek(newerWeek.weekStart);
-                  }
-                }}
+                disabled={!newerWeek}
+                onClick={() => newerWeek && onSelectWeek(newerWeek.weekStart)}
                 size="sm"
                 variant="ghost"
                 className="h-8"

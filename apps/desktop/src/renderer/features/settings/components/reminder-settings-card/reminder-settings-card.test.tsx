@@ -11,7 +11,7 @@ import { installMockDesktopApi } from "@/test/fixtures/desktop-api-mock";
 import { ReminderSettingsCard } from "./reminder-settings-card";
 
 const defaultSettings: AppSettings = {
-  ...createDefaultAppSettings("Asia/Singapore"),
+  ...createDefaultAppSettings(),
   resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
   toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
 };
@@ -45,7 +45,7 @@ describe("reminder settings card", () => {
     );
 
     await expect(
-      screen.findByText(/silenced by do not disturb/iu)
+      screen.findByText(/blocked by do not disturb/iu)
     ).resolves.toBeInTheDocument();
   });
 
@@ -64,7 +64,7 @@ describe("reminder settings card", () => {
     );
 
     await waitFor(() => {
-      expect(habits.getDesktopNotificationStatus.mock.calls).toHaveLength(1);
+      expect(habits.getDesktopNotificationStatus).toHaveBeenCalledOnce();
     });
 
     expect(
@@ -146,7 +146,7 @@ describe("reminder settings card", () => {
     );
 
     await waitFor(() => {
-      expect(habits.getDesktopNotificationStatus.mock.calls).toHaveLength(1);
+      expect(habits.getDesktopNotificationStatus).toHaveBeenCalledOnce();
     });
 
     fireEvent(window, new Event("focus"));

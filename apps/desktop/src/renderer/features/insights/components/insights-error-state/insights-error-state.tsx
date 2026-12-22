@@ -1,9 +1,5 @@
 import { RefreshCw } from "lucide-react";
 
-import type {
-  InsightsPageActions,
-  InsightsPageViewModel,
-} from "@/renderer/features/insights/insights.types";
 import { Button } from "@/renderer/shared/components/ui/button";
 import { Card, CardContent } from "@/renderer/shared/components/ui/card";
 
@@ -11,8 +7,8 @@ export function InsightsErrorState({
   error,
   onRetryLoad,
 }: {
-  error: InsightsPageViewModel["error"];
-  onRetryLoad: InsightsPageActions["insights"]["retryLoad"];
+  error: string;
+  onRetryLoad: () => void;
 }) {
   return (
     <Card className="border-destructive/30 bg-destructive/5">
@@ -21,9 +17,7 @@ export function InsightsErrorState({
           <p className="font-medium text-destructive">
             Insights failed to load.
           </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {error?.message ?? "Try refreshing the dashboard."}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
         </div>
         <Button onClick={onRetryLoad} size="sm" type="button" variant="outline">
           <RefreshCw className="size-3.5" />

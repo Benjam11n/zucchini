@@ -2,41 +2,24 @@ import { formatDateKey } from "@/shared/domain/date-format";
 import {
   addDays,
   endOfIsoWeek,
-  parseDateKey,
   startOfIsoWeek,
 } from "@/shared/domain/date-key";
 import { toFocusMinutes } from "@/shared/domain/focus-session";
 import type { FocusSession } from "@/shared/domain/focus-session";
-import type { HabitWeekday } from "@/shared/domain/habit";
-/**
- * Weekly review data builder.
- *
- * Assembles the chart-ready `WeeklyReview` and `WeeklyReviewOverview`
- * objects from raw daily summaries, focus sessions, and habit period
- * statuses. Computes per-habit completion rates, daily cadence points,
- * trend data, and most-missed habit rankings.
- */
 import type { HabitPeriodStatusSnapshot } from "@/shared/domain/habit-period-status-snapshot";
 import type { DailySummary } from "@/shared/domain/streak";
 import type {
   WeeklyReview,
   WeeklyReviewDayPoint,
-  WeeklyReviewHabitHeatmapCell,
+  WeeklyReviewHabitHeatmapCellStatus,
   WeeklyReviewHabitHeatmapRow,
   WeeklyReviewHabitMetric,
-  WeeklyReviewListItem,
   WeeklyReviewOverview,
-  WeeklyReviewTrendPoint,
 } from "@/shared/domain/weekly-review";
 
-interface BuildWeeklyReviewOptions {
-  dailySummaries: DailySummary[];
-  focusSessions: FocusSession[];
-  habitStatuses: HabitPeriodStatusSnapshot[];
-  weekStart: string;
-}
+const TREND_WEEK_COUNT = 8;
 
-interface BuildWeeklyReviewOverviewOptions {
+interface PeriodRecords {
   dailySummaries: DailySummary[];
   focusSessions: FocusSession[];
   habitStatuses: HabitPeriodStatusSnapshot[];
@@ -47,278 +30,128 @@ function toRate(completed: number, total: number): number {
 }
 
 function getWeekLabel(weekStart: string, weekEnd: string): string {
-  const startLabel = formatDateKey(weekStart, "shortDate", "en-US");
-  const endLabel = formatDateKey(weekEnd, "shortDate", "en-US");
-
-  return `${startLabel} - ${endLabel}`;
+  return [weekStart, weekEnd]
+    .map((date) => formatDateKey(date, "shortDate", "en-US"))
+    .join(" - ");
 }
 
-function getWeekDates(weekStart: string): string[] {
-  return Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
+function getOpportunities(statuses: HabitPeriodStatusSnapshot[]) {
+  let completedOpportunities = 0;
+  let opportunities = 0;
+  for (const { completedCount, targetCount } of statuses) {
+    completedOpportunities += Math.min(targetCount, completedCount);
+    opportunities += targetCount;
+  }
+
+  return {
+    completedOpportunities,
+    completionRate: toRate(completedOpportunities, opportunities),
+    missedOpportunities: opportunities - completedOpportunities,
+    opportunities,
+  };
 }
 
-function getStatusCompletedCount(status: HabitPeriodStatusSnapshot): number {
-  const opportunityCount = status.targetCount ?? 1;
-  return Math.min(
-    opportunityCount,
-    Math.max(
-      0,
-      status.completedCount ?? (status.completed ? opportunityCount : 0)
-    )
-  );
+function getDayStatus(
+  summary: DailySummary | undefined
+): WeeklyReviewDayPoint["status"] {
+  if (summary?.dayStatus) {
+    return summary.dayStatus;
+  }
+  if (summary?.freezeUsed) {
+    return "freeze";
+  }
+  return summary?.allCompleted ? "complete" : "missed";
 }
 
-function getDayPoint(
+function buildDayPoint(
   date: string,
   summary: DailySummary | undefined,
   dailyStatuses: HabitPeriodStatusSnapshot[]
 ): WeeklyReviewDayPoint {
-  const trackedHabitCount = dailyStatuses.length;
   const completedHabitCount = dailyStatuses.filter(
-    (status) => status.completed
+    ({ completed }) => completed
   ).length;
-  const completionRate =
-    trackedHabitCount === 0
-      ? null
-      : toRate(completedHabitCount, trackedHabitCount);
-
-  let status: WeeklyReviewDayPoint["status"] = "empty";
-  if (trackedHabitCount > 0) {
-    if (summary?.dayStatus) {
-      status = summary.dayStatus;
-    } else if (summary?.freezeUsed) {
-      status = "freeze";
-    } else if (summary?.allCompleted) {
-      status = "complete";
-    } else {
-      status = "missed";
-    }
-  }
+  const isTracked = dailyStatuses.length > 0;
 
   return {
     completedHabitCount,
-    completionRate,
+    completionRate: isTracked
+      ? toRate(completedHabitCount, dailyStatuses.length)
+      : null,
     date,
     label: formatDateKey(date, "shortDateWithDayLong", "en-US"),
     shortLabel: formatDateKey(date, "shortWeekday", "en-US"),
-    status,
+    status: isTracked ? getDayStatus(summary) : "empty",
   };
 }
 
+/** `statuses` are oldest first, so the last one has the habit's latest details. */
 function buildHabitMetrics(
-  habitStatuses: HabitPeriodStatusSnapshot[]
+  statuses: HabitPeriodStatusSnapshot[]
 ): WeeklyReviewHabitMetric[] {
-  const metricsByHabit = new Map<number, WeeklyReviewHabitMetric>();
-
-  for (const status of habitStatuses) {
-    const opportunityCount = status.targetCount ?? 1;
-    const completedCount = getStatusCompletedCount(status);
-    const missedCount = opportunityCount - completedCount;
-    const existing = metricsByHabit.get(status.habitId);
-    if (existing) {
-      existing.category = status.category;
-      existing.opportunities += opportunityCount;
-      existing.completedOpportunities += completedCount;
-      existing.missedOpportunities += missedCount;
-      existing.completionRate = toRate(
-        existing.completedOpportunities,
-        existing.opportunities
-      );
-      existing.frequency = status.frequency;
-      existing.name = status.name;
-      existing.sortOrder = status.sortOrder;
-      continue;
+  return [...Map.groupBy(statuses, ({ habitId }) => habitId).values()].flatMap(
+    (habitStatuses) => {
+      const latest = habitStatuses.at(-1);
+      return latest
+        ? {
+            ...getOpportunities(habitStatuses),
+            category: latest.category,
+            frequency: latest.frequency,
+            habitId: latest.habitId,
+            name: latest.name,
+            sortOrder: latest.sortOrder,
+          }
+        : [];
     }
-
-    metricsByHabit.set(status.habitId, {
-      category: status.category,
-      completedOpportunities: completedCount,
-      completionRate: toRate(completedCount, opportunityCount),
-      frequency: status.frequency,
-      habitId: status.habitId,
-      missedOpportunities: missedCount,
-      name: status.name,
-      opportunities: opportunityCount,
-      sortOrder: status.sortOrder,
-    });
-  }
-
-  return [...metricsByHabit.values()].toSorted((left, right) => {
-    if (right.completionRate !== left.completionRate) {
-      return right.completionRate - left.completionRate;
-    }
-
-    if (left.sortOrder !== right.sortOrder) {
-      return left.sortOrder - right.sortOrder;
-    }
-
-    return left.name.localeCompare(right.name);
-  });
+  );
 }
 
-function isStatusScheduledForDate(
-  status: HabitPeriodStatusSnapshot,
-  date: string
-): boolean {
-  const weekday = parseDateKey(date).getDay() as HabitWeekday;
-
-  return status.selectedWeekdays?.includes(weekday) ?? true;
+function compareHabits(
+  left: WeeklyReviewHabitMetric,
+  right: WeeklyReviewHabitMetric
+): number {
+  return (
+    left.sortOrder - right.sortOrder || left.name.localeCompare(right.name)
+  );
 }
 
-function getHeatmapCellStatus(
-  status: HabitPeriodStatusSnapshot | undefined,
-  scheduled: boolean
-): WeeklyReviewHabitHeatmapCell["status"] {
-  if (!scheduled) {
-    return "not-scheduled";
-  }
-
+function getCellStatus(
+  status: HabitPeriodStatusSnapshot | undefined
+): WeeklyReviewHabitHeatmapCellStatus {
   if (!status) {
     return "not-scheduled";
   }
-
-  const opportunityCount = status.targetCount ?? 1;
-  const completedCount = getStatusCompletedCount(status);
-
-  if (completedCount >= opportunityCount) {
+  if (status.completedCount >= status.targetCount) {
     return "complete";
   }
-
-  return completedCount > 0 ? "partial" : "missed";
+  return status.completedCount > 0 ? "partial" : "missed";
 }
 
 function buildHabitHeatmapRows(
-  statusesInWeek: HabitPeriodStatusSnapshot[],
+  dailyStatuses: HabitPeriodStatusSnapshot[],
   weekDates: string[]
 ): WeeklyReviewHabitHeatmapRow[] {
-  const dailyStatuses = statusesInWeek.filter(
-    (status) => status.frequency === "daily"
-  );
-  const statusesByHabit = new Map<number, HabitPeriodStatusSnapshot[]>();
-
-  for (const status of dailyStatuses) {
-    const existing = statusesByHabit.get(status.habitId);
-    if (existing) {
-      existing.push(status);
-      continue;
-    }
-
-    statusesByHabit.set(status.habitId, [status]);
-  }
-
-  return [...statusesByHabit.entries()]
-    .map(([habitId, statuses]) => {
-      const latestStatus =
-        statuses.toSorted((left, right) =>
-          right.periodEnd.localeCompare(left.periodEnd)
-        )[0] ?? statuses[0];
-      const statusByDate = new Map(
-        statuses.map((status) => [status.periodEnd, status])
-      );
-      let completedOpportunities = 0;
-      let missedOpportunities = 0;
-      let opportunities = 0;
-      const cells = weekDates.map((date) => {
-        const status = statusByDate.get(date);
-        const scheduled = status
-          ? isStatusScheduledForDate(status, date)
-          : false;
-        const cellStatus = getHeatmapCellStatus(status, scheduled);
-
-        if (cellStatus !== "not-scheduled") {
-          const opportunityCount = status?.targetCount ?? 1;
-          const completedCount = status ? getStatusCompletedCount(status) : 0;
-
-          completedOpportunities += completedCount;
-          missedOpportunities += opportunityCount - completedCount;
-          opportunities += opportunityCount;
-        }
-
-        return {
-          date,
-          status: cellStatus,
-          weekdayLabel: formatDateKey(date, "shortWeekday", "en-US"),
-        };
-      });
-
-      return {
-        category: latestStatus?.category ?? "productivity",
-        cells,
-        completedOpportunities,
-        completionRate: toRate(completedOpportunities, opportunities),
-        habitId,
-        missedOpportunities,
-        name: latestStatus?.name ?? `Habit ${habitId}`,
-        opportunities,
-        sortOrder: latestStatus?.sortOrder ?? habitId,
-      };
-    })
-    .toSorted((left, right) => {
-      if (left.completionRate !== right.completionRate) {
-        return left.completionRate - right.completionRate;
-      }
-
-      if (left.missedOpportunities !== right.missedOpportunities) {
-        return right.missedOpportunities - left.missedOpportunities;
-      }
-
-      if (left.opportunities !== right.opportunities) {
-        return right.opportunities - left.opportunities;
-      }
-
-      if (left.sortOrder !== right.sortOrder) {
-        return left.sortOrder - right.sortOrder;
-      }
-
-      return left.name.localeCompare(right.name);
-    })
-    .map(({ sortOrder: _sortOrder, ...row }) => row);
-}
-
-function getMostMissedHabits(
-  habitMetrics: WeeklyReviewHabitMetric[]
-): WeeklyReviewHabitMetric[] {
-  return habitMetrics
-    .filter((metric) => metric.missedOpportunities > 0)
-    .toSorted((left, right) => {
-      if (right.missedOpportunities !== left.missedOpportunities) {
-        return right.missedOpportunities - left.missedOpportunities;
-      }
-
-      if (left.completionRate !== right.completionRate) {
-        return left.completionRate - right.completionRate;
-      }
-
-      if (left.sortOrder !== right.sortOrder) {
-        return left.sortOrder - right.sortOrder;
-      }
-
-      return left.name.localeCompare(right.name);
-    })
-    .slice(0, 5);
-}
-
-function getOpportunityCompletionRate(
-  habitMetrics: WeeklyReviewHabitMetric[]
-): number {
-  let completedOpportunities = 0;
-  let totalOpportunities = 0;
-
-  for (const metric of habitMetrics) {
-    completedOpportunities += metric.completedOpportunities;
-    totalOpportunities += metric.opportunities;
-  }
-
-  return toRate(completedOpportunities, totalOpportunities);
-}
-
-function getFocusMinutes(focusSessions: FocusSession[]): number {
-  return toFocusMinutes(
-    focusSessions.reduce(
-      (totalSeconds, session) => totalSeconds + session.durationSeconds,
-      0
+  return buildHabitMetrics(dailyStatuses)
+    .toSorted(
+      (left, right) =>
+        left.completionRate - right.completionRate ||
+        right.missedOpportunities - left.missedOpportunities ||
+        right.opportunities - left.opportunities ||
+        compareHabits(left, right)
     )
-  );
+    .map((metric) => ({
+      ...metric,
+      cells: weekDates.map((date) => ({
+        date,
+        status: getCellStatus(
+          dailyStatuses.find(
+            ({ habitId, periodEnd }) =>
+              habitId === metric.habitId && periodEnd === date
+          )
+        ),
+        weekdayLabel: formatDateKey(date, "shortWeekday", "en-US"),
+      })),
+    }));
 }
 
 export function buildWeeklyReview({
@@ -326,151 +159,101 @@ export function buildWeeklyReview({
   focusSessions,
   habitStatuses,
   weekStart,
-}: BuildWeeklyReviewOptions): WeeklyReview {
+}: PeriodRecords & { weekStart: string }): WeeklyReview {
   const weekEnd = endOfIsoWeek(weekStart);
-  const summariesInWeek = dailySummaries
-    .filter((summary) => summary.date >= weekStart && summary.date <= weekEnd)
+  const weekDates = Array.from({ length: 7 }, (_, index) =>
+    addDays(weekStart, index)
+  );
+  const isInWeek = (date: string) => date >= weekStart && date <= weekEnd;
+
+  const summaries = dailySummaries
+    .filter(({ date }) => isInWeek(date))
     .toSorted((left, right) => left.date.localeCompare(right.date));
-  const focusSessionsInWeek = focusSessions.filter(
-    (session) =>
-      session.completedDate >= weekStart && session.completedDate <= weekEnd
+  const statuses = habitStatuses
+    .filter(({ periodEnd }) => isInWeek(periodEnd))
+    .toSorted((left, right) => left.periodEnd.localeCompare(right.periodEnd));
+  const dailyStatuses = statuses.filter(
+    ({ frequency }) => frequency === "daily"
   );
-  const statusesInWeek = habitStatuses
-    .filter(
-      (status) => status.periodEnd >= weekStart && status.periodEnd <= weekEnd
-    )
-    .toSorted((left, right) => {
-      if (left.periodEnd !== right.periodEnd) {
-        return left.periodEnd.localeCompare(right.periodEnd);
-      }
-
-      if (left.sortOrder !== right.sortOrder) {
-        return left.sortOrder - right.sortOrder;
-      }
-
-      return left.name.localeCompare(right.name);
-    });
-  const summaryByDate = new Map(
-    summariesInWeek.map((summary) => [summary.date, summary])
+  const habitMetrics = buildHabitMetrics(statuses).toSorted(
+    (left, right) =>
+      right.completionRate - left.completionRate || compareHabits(left, right)
   );
-  const dailyStatusesByDate = new Map<string, HabitPeriodStatusSnapshot[]>();
-  const weekDates = getWeekDates(weekStart);
-
-  for (const status of statusesInWeek.filter(
-    (item) => item.frequency === "daily"
-  )) {
-    const existing = dailyStatusesByDate.get(status.periodEnd);
-    if (existing) {
-      existing.push(status);
-      continue;
-    }
-
-    dailyStatusesByDate.set(status.periodEnd, [status]);
-  }
-
-  const dailyCadence = weekDates.map((date) =>
-    getDayPoint(
-      date,
-      summaryByDate.get(date),
-      dailyStatusesByDate.get(date) ?? []
-    )
-  );
-  const trackedDays = summariesInWeek.length;
-  const completedDays = summariesInWeek.filter(
-    (summary) => summary.allCompleted
-  ).length;
-  const freezeDays = summariesInWeek.filter(
-    (summary) => summary.freezeUsed
-  ).length;
-  const sickDays = summariesInWeek.filter(
-    (summary) => summary.dayStatus === "sick"
-  ).length;
-  const restDays = summariesInWeek.filter(
-    (summary) => summary.dayStatus === "rest"
-  ).length;
-  const habitMetrics = buildHabitMetrics(statusesInWeek);
 
   return {
-    completedDays,
-    completionRate: getOpportunityCompletionRate(habitMetrics),
-    dailyCadence,
-    endingStreak: summariesInWeek.at(-1)?.streakCountAfterDay ?? null,
-    focusMinutes: getFocusMinutes(focusSessionsInWeek),
-    freezeDays,
-    habitHeatmapRows: buildHabitHeatmapRows(statusesInWeek, weekDates),
+    completedDays: summaries.filter(({ allCompleted }) => allCompleted).length,
+    completionRate: getOpportunities(statuses).completionRate,
+    dailyCadence: weekDates.map((date) =>
+      buildDayPoint(
+        date,
+        summaries.find((summary) => summary.date === date),
+        dailyStatuses.filter(({ periodEnd }) => periodEnd === date)
+      )
+    ),
+    endingStreak: summaries.at(-1)?.streakCountAfterDay ?? null,
+    focusMinutes: toFocusMinutes(
+      focusSessions
+        .filter(({ completedDate }) => isInWeek(completedDate))
+        .reduce((seconds, session) => seconds + session.durationSeconds, 0)
+    ),
+    freezeDays: summaries.filter(({ freezeUsed }) => freezeUsed).length,
+    habitHeatmapRows: buildHabitHeatmapRows(dailyStatuses, weekDates),
     habitMetrics,
     label: getWeekLabel(weekStart, weekEnd),
-    mostMissedHabits: getMostMissedHabits(habitMetrics),
-    restDays,
-    sickDays,
-    trackedDays,
+    mostMissedHabits: habitMetrics
+      .filter(({ missedOpportunities }) => missedOpportunities > 0)
+      .toSorted(
+        (left, right) =>
+          right.missedOpportunities - left.missedOpportunities ||
+          left.completionRate - right.completionRate ||
+          compareHabits(left, right)
+      )
+      .slice(0, 5),
+    restDays: summaries.filter(({ dayStatus }) => dayStatus === "rest").length,
+    sickDays: summaries.filter(({ dayStatus }) => dayStatus === "sick").length,
+    trackedDays: summaries.length,
     weekEnd,
     weekStart,
   };
 }
 
-function toListItem(review: WeeklyReview): WeeklyReviewListItem {
-  return {
-    completionRate: review.completionRate,
-    label: review.label,
-    weekEnd: review.weekEnd,
-    weekStart: review.weekStart,
-  };
-}
-
-function toTrendPoint(review: WeeklyReview): WeeklyReviewTrendPoint {
-  return {
-    completedDays: review.completedDays,
-    completionRate: review.completionRate,
-    focusMinutes: review.focusMinutes,
-    freezeDays: review.freezeDays,
-    label: review.label,
-    restDays: review.restDays,
-    sickDays: review.sickDays,
-    weekEnd: review.weekEnd,
-    weekStart: review.weekStart,
-  };
-}
-
-function collectAvailableWeekStarts(
-  dailySummaries: DailySummary[],
-  habitStatuses: HabitPeriodStatusSnapshot[]
-): string[] {
-  return [
-    ...new Set(
-      [
-        ...dailySummaries.map((summary) => startOfIsoWeek(summary.date)),
-        ...habitStatuses.map((status) => startOfIsoWeek(status.periodEnd)),
-      ].filter(Boolean)
-    ),
-  ].toSorted((left, right) => right.localeCompare(left));
-}
-
-export function buildWeeklyReviewOverview({
-  dailySummaries,
-  focusSessions,
-  habitStatuses,
-}: BuildWeeklyReviewOverviewOptions): WeeklyReviewOverview {
-  const availableWeekStarts = collectAvailableWeekStarts(
-    dailySummaries,
-    habitStatuses
+export function buildWeeklyReviewOverview(
+  records: PeriodRecords
+): WeeklyReviewOverview {
+  const statusesByWeek = Map.groupBy(records.habitStatuses, ({ periodEnd }) =>
+    startOfIsoWeek(periodEnd)
   );
-  const reviews = availableWeekStarts.map((weekStart) =>
-    buildWeeklyReview({
-      dailySummaries,
-      focusSessions,
-      habitStatuses,
-      weekStart,
-    })
-  );
-  const latestReview = reviews[0] ?? null;
+  const weekStarts = [
+    ...new Set([
+      ...statusesByWeek.keys(),
+      ...records.dailySummaries.map(({ date }) => startOfIsoWeek(date)),
+    ]),
+  ]
+    .toSorted()
+    .toReversed();
+  const recentReviews = weekStarts
+    .slice(0, TREND_WEEK_COUNT)
+    .map((weekStart) => buildWeeklyReview({ ...records, weekStart }));
 
   return {
-    availableWeeks: reviews.map((review) => toListItem(review)),
-    latestReview,
-    trend: reviews
-      .slice(0, 8)
+    availableWeeks: weekStarts.map((weekStart) => {
+      const weekEnd = endOfIsoWeek(weekStart);
+      return {
+        completionRate: getOpportunities(statusesByWeek.get(weekStart) ?? [])
+          .completionRate,
+        label: getWeekLabel(weekStart, weekEnd),
+        weekEnd,
+        weekStart,
+      };
+    }),
+    latestReview: recentReviews[0] ?? null,
+    trend: recentReviews
       .toReversed()
-      .map((review) => toTrendPoint(review)),
+      .map(({ completionRate, focusMinutes, label, weekStart }) => ({
+        completionRate,
+        focusMinutes,
+        label,
+        weekStart,
+      })),
   };
 }

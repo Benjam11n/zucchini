@@ -1,78 +1,66 @@
-/**
- * Top-level React application composition.
- *
- * Keeps boot states visible at the root, then hands the ready application shell
- * to route composition.
- */
 import { lazy, Suspense } from "react";
 
 import { AppErrorBoundary } from "@/renderer/app/app-error-boundary";
+import { AppErrorCard } from "@/renderer/app/app-error-card";
 import { AppReadyShell } from "@/renderer/app/app-ready-shell";
-import { BootErrorScreen } from "@/renderer/app/boot-error-screen";
-import { getBootErrorDisplay } from "@/renderer/app/boot/boot-errors";
-import { appActions } from "@/renderer/app/controller/app-actions";
-import { useAppController } from "@/renderer/app/controller/use-app-controller";
+import {
+  loadApp,
+  useAppLifecycle,
+} from "@/renderer/app/controller/use-app-lifecycle";
 import { LoadingStateCard } from "@/renderer/app/loading-state-card";
+import { useAppStore } from "@/renderer/app/state/app-store";
 import { useFocusTimer } from "@/renderer/features/focus/hooks/use-focus-timer";
+import { useSettingsStore } from "@/renderer/features/settings/state/settings-store";
 import { useTodayStore } from "@/renderer/features/today/state/today-store";
 import { Toaster } from "@/renderer/shared/components/ui/sonner";
-import { getPomodoroTimerSettings } from "@/shared/domain/settings";
+import { useThemeMode } from "@/renderer/shared/hooks/use-theme-mode";
+import { createDefaultPomodoroTimerSettings } from "@/shared/domain/settings";
+
+const DEFAULT_TIMER_SETTINGS = createDefaultPomodoroTimerSettings();
 
 const FocusWidget = lazy(async () => {
-  const module =
+  const { FocusWidget: Component } =
     await import("@/renderer/features/focus/components/focus-widget/focus-widget");
-
-  return { default: module.FocusWidget };
+  return { default: Component };
 });
 
-type AppController = ReturnType<typeof useAppController>;
-export type ReadyAppController = AppController & {
-  state: AppController["state"] & {
-    todayState: NonNullable<AppController["state"]["todayState"]>;
-  };
-};
-
-function FocusTimerEffects() {
-  const todayState = useTodayStore((state) => state.todayState);
-  useFocusTimer({
-    clearFocusSaveError: appActions.clearFocusSaveError,
-    pomodoroSettings: todayState
-      ? getPomodoroTimerSettings(todayState.settings)
-      : null,
-    recordFocusSession: appActions.recordFocusSession,
-    setFocusSaveErrorMessage: appActions.setFocusSaveErrorMessage,
-  });
-  return null;
-}
-
 function MainApp() {
-  const controller = useAppController();
-  const { actions, state } = controller;
+  const bootError = useAppStore((store) => store.bootError);
+  const todayState = useTodayStore((store) => store.todayState);
+  const settingsDraft = useSettingsStore((store) => store.settingsDraft);
+  const settings = settingsDraft ?? todayState?.settings;
 
-  if (state.bootPhase === "loading") {
+  useAppLifecycle(todayState?.date);
+  useThemeMode(settings?.themeMode ?? "system");
+  useFocusTimer(settings ?? DEFAULT_TIMER_SETTINGS);
+
+  if (todayState && settings) {
     return (
-      <LoadingStateCard
-        description="Preparing your local habit dashboard."
-        fullscreen
-        title="Loading"
+      <>
+        <AppReadyShell settings={settings} todayState={todayState} />
+        <Toaster theme={settings.themeMode} />
+      </>
+    );
+  }
+
+  if (bootError) {
+    return (
+      <AppErrorCard
+        actionLabel="Retry"
+        description={bootError}
+        onAction={() => void loadApp()}
+        title="Zucchini could not start"
       />
     );
   }
 
-  if (state.bootPhase === "error") {
-    return (
-      <BootErrorScreen
-        errorDisplay={getBootErrorDisplay(state.bootError)}
-        onRetry={actions.handleRetryBoot}
-      />
-    );
-  }
-
-  if (!state.todayState) {
-    return null;
-  }
-
-  return <AppReadyShell controller={controller as ReadyAppController} />;
+  return (
+    <LoadingStateCard
+      description="Preparing your local habit dashboard."
+      fullscreen
+      title="Loading"
+    />
+  );
 }
 
 export default function App() {
@@ -98,9 +86,7 @@ export default function App() {
       description="The app hit an unexpected error. Reload Zucchini to continue."
       title="Unexpected app error"
     >
-      <FocusTimerEffects />
       <MainApp />
-      <Toaster />
     </AppErrorBoundary>
   );
 }

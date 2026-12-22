@@ -1,11 +1,11 @@
 import { createContext, use } from "react";
 import type { ReactNode } from "react";
 
-import { getDefaultHabitCategoryPreferences } from "@/renderer/shared/components/app/habit-category/lib/presentation";
+import { createDefaultHabitCategoryPreferences } from "@/shared/domain/settings";
 import type { HabitCategoryPreferences } from "@/shared/domain/settings";
 
 const HabitCategoryPreferencesContext = createContext<HabitCategoryPreferences>(
-  getDefaultHabitCategoryPreferences()
+  createDefaultHabitCategoryPreferences()
 );
 
 export function HabitCategoryPreferencesProvider({

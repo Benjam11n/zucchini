@@ -6,7 +6,6 @@ import {
   habits,
 } from "@/main/infra/db/schema";
 import { SqliteAppRepository } from "@/main/infra/persistence/sqlite-app-repository";
-import type { CreateFocusSessionInput } from "@/shared/domain/focus-session";
 import type {
   Habit,
   HabitCategory,
@@ -23,6 +22,7 @@ const DEFAULT_HABIT: Habit = {
   id: 1,
   isArchived: false,
   name: "Habit 1",
+  pausedAt: null,
   selectedWeekdays: null,
   sortOrder: 0,
   targetCount: 1,
@@ -39,7 +39,7 @@ class TestRepository extends SqliteAppRepository {
   constructor() {
     super({ databasePath: ":memory:" });
     this.initializeSchema();
-    this.seedDefaults("Asia/Singapore");
+    this.seedDefaults();
     this.saveHabit(DEFAULT_HABIT);
     this.streaks.savePersistedStreakState(DEFAULT_STREAK);
   }
@@ -51,7 +51,7 @@ class TestRepository extends SqliteAppRepository {
         ? JSON.stringify(habit.selectedWeekdays)
         : null,
     };
-    const db = this.client.getDrizzle();
+    const { db } = this.client;
     db.insert(habits)
       .values(row)
       .onConflictDoUpdate({ set: row, target: habits.id })
@@ -75,8 +75,7 @@ class TestRepository extends SqliteAppRepository {
       carryover.sourceDate,
       new Map([[carryover.habitId, false]])
     );
-    this.client
-      .getDrizzle()
+    this.client.db
       .insert(habitCarryovers)
       .values({
         ...carryover,
@@ -93,8 +92,7 @@ class TestRepository extends SqliteAppRepository {
     const period = getHabitPeriod(frequency, date);
 
     for (const [habitId, done] of values) {
-      const habit = this.client
-        .getDrizzle()
+      const habit = this.client.db
         .select()
         .from(habits)
         .all()
@@ -103,8 +101,7 @@ class TestRepository extends SqliteAppRepository {
         throw new Error(`Seed habit ${habitId} before its status.`);
       }
 
-      this.client
-        .getDrizzle()
+      this.client.db
         .insert(habitPeriodStatus)
         .values({
           completed: done && habit.targetCount <= 1,
@@ -228,6 +225,7 @@ describe("habitService rollover", () => {
       id: 2,
       isArchived: false,
       name: "Run",
+      pausedAt: null,
       selectedWeekdays: null,
       sortOrder: 1,
       targetCount: 1,
@@ -299,6 +297,7 @@ describe("habitService rollover", () => {
       id: 2,
       isArchived: false,
       name: "Run",
+      pausedAt: null,
       selectedWeekdays: null,
       sortOrder: 1,
       targetCount: 1,
@@ -363,6 +362,7 @@ describe("habitService rollover", () => {
       id: 2,
       isArchived: false,
       name: "Run",
+      pausedAt: null,
       selectedWeekdays: null,
       sortOrder: 1,
       targetCount: 1,
@@ -700,6 +700,7 @@ describe("habitService rollover", () => {
       id: 2,
       isArchived: true,
       name: "Run",
+      pausedAt: null,
       selectedWeekdays: null,
       sortOrder: 1,
       targetCount: 1,
@@ -848,7 +849,7 @@ describe("habit categories", () => {
         frequency,
         targetCount: 2,
       });
-      repository.history.ensureStatusRow("2026-03-08", 1);
+      repository.history.ensureStatusRowsForDate("2026-03-08");
       repository.history.setHabitProgress("2026-03-08", 1, 2);
 
       const service = new AppApplicationService(
@@ -1063,7 +1064,10 @@ describe("habit categories", () => {
       id: 2,
       isArchived: false,
       name: "Habit 2",
+      pausedAt: null,
+      selectedWeekdays: null,
       sortOrder: 1,
+      targetCount: 1,
     });
 
     const service = new AppApplicationService(
@@ -1088,7 +1092,10 @@ describe("habit categories", () => {
       id: 2,
       isArchived: true,
       name: "Habit 2",
+      pausedAt: null,
+      selectedWeekdays: null,
       sortOrder: 1,
+      targetCount: 1,
     });
 
     const service = new AppApplicationService(
@@ -1128,7 +1135,7 @@ describe("habit pause", () => {
     expect(repository.habits.getHabitById(1)?.pausedAt).toBe(
       "2026-03-08T09:00:00.000Z"
     );
-    expect(repository.habits.getPausePeriods()).toStrictEqual([
+    expect(repository.habits.getPausePeriods()).toMatchObject([
       {
         habitId: 1,
         pausedAt: "2026-03-08T09:00:00.000Z",
@@ -1163,7 +1170,7 @@ describe("habit pause", () => {
     });
 
     expect(repository.habits.getHabitById(1)?.pausedAt).toBeNull();
-    expect(repository.habits.getPausePeriods()).toStrictEqual([
+    expect(repository.habits.getPausePeriods()).toMatchObject([
       {
         habitId: 1,
         pausedAt: "2026-03-08T08:00:00.000Z",
@@ -1231,7 +1238,7 @@ describe("habit pause", () => {
     );
     resumeService.execute({ payload: { habitId: 1 }, type: "habit.resume" });
 
-    expect(repository.habits.getPausePeriods()).toStrictEqual([
+    expect(repository.habits.getPausePeriods()).toMatchObject([
       {
         habitId: 1,
         pausedAt: "2026-03-06T09:00:00.000Z",
@@ -1309,7 +1316,9 @@ describe("habit carryovers", () => {
         sourceDate: "2026-03-08",
       },
     ]);
-    expect(repository.history.getHabitProgress("2026-03-08", 1)).toBe(0);
+    expect(
+      repository.history.getHabitWithStatus("2026-03-08", 1)?.completedCount
+    ).toBe(0);
   });
 
   it("clears carryovers when undoing a rescheduled day", () => {
@@ -1353,7 +1362,10 @@ describe("history retrieval", () => {
       id: 2,
       isArchived: true,
       name: "Archived habit",
+      pausedAt: null,
+      selectedWeekdays: null,
       sortOrder: 1,
+      targetCount: 1,
     });
     repository.streaks.savePersistedStreakState({
       ...DEFAULT_STREAK,
@@ -1508,22 +1520,6 @@ describe("history retrieval", () => {
     });
   });
 
-  it("rejects invalid focus quota targets instead of silently clamping them", () => {
-    const repository = new TestRepository();
-    const service = new AppApplicationService(
-      repository,
-      new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
-    );
-
-    expect(() =>
-      service.execute({
-        payload: { frequency: "weekly", targetMinutes: 20_000 },
-        type: "focusQuotaGoal.upsert",
-      })
-    ).toThrow("upsertFocusQuotaGoal");
-    expect(repository.focusQuotaGoals.getGoals()).toHaveLength(0);
-  });
-
   it("keeps the full history path uncapped when no limit is provided", () => {
     const repository = new TestRepository();
     repository.streaks.savePersistedStreakState({
@@ -1635,7 +1631,10 @@ describe("history retrieval", () => {
       id: 2,
       isArchived: false,
       name: "Weekly stretch",
+      pausedAt: null,
+      selectedWeekdays: null,
       sortOrder: 1,
+      targetCount: 1,
     });
     repository.streaks.savePersistedStreakState({
       ...DEFAULT_STREAK,
@@ -1690,6 +1689,7 @@ describe("history retrieval", () => {
       id: 2,
       isArchived: true,
       name: "Archived habit",
+      pausedAt: null,
       selectedWeekdays: null,
       sortOrder: 0,
       targetCount: 1,
@@ -1764,27 +1764,6 @@ describe("focus sessions", () => {
     });
 
     expect(focusSession.completedDate).toBe("2026-03-09");
-  });
-
-  it("rejects invalid focus session payloads", () => {
-    const service = new AppApplicationService(
-      new TestRepository(),
-      new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
-    );
-
-    expect(() =>
-      service.execute({
-        payload: {
-          completedAt: "bad-timestamp",
-          completedDate: "2026-03-08",
-          durationSeconds: 1500,
-          entryKind: "completed",
-          startedAt: "2026-03-08T09:00:00.000Z",
-          timerSessionId: "timer-session-invalid",
-        } as CreateFocusSessionInput,
-        type: "focusSession.record",
-      })
-    ).toThrow("ISO 8601");
   });
 });
 

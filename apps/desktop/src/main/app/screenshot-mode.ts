@@ -4,88 +4,49 @@ import path from "node:path";
 
 import type { App, BrowserWindow } from "electron";
 
-import type { AppRepository } from "@/main/infra/persistence/sqlite-app-repository";
+import type { Logger } from "@/main/app/logger";
+import type { SqliteAppRepository } from "@/main/infra/persistence/sqlite-app-repository";
 import type { ApplicationService } from "@/main/ports/application-service";
 import { addDays } from "@/shared/domain/date-key";
 import type { TodayState } from "@/shared/read-models/today-state";
 
-interface ScreenshotModeConfig {
-  databasePath: string | null;
-  outputPath: string | null;
-  userDataPath: string | null;
-}
-
-interface CaptureMarketingScreenshotOptions {
-  app: App;
-  log: {
-    error: (message: string, error?: unknown) => void;
-    info: (message: string, details?: unknown) => void;
-  };
-  window: BrowserWindow;
-}
-
+/** Resolves to true once the page is marked ready and its fonts are painted. */
 const SCREENSHOT_READY_SCRIPT = `
-new Promise((resolve) => {
-  const timeout = window.setTimeout(() => {
-    resolve(false);
-  }, 15000);
-
-  const settle = () => {
-    const waitForFonts =
-      document.fonts && typeof document.fonts.ready?.then === "function"
-        ? document.fonts.ready
-        : Promise.resolve();
-
-    waitForFonts.then(() => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          window.clearTimeout(timeout);
-          resolve(true);
-        });
-      });
-    });
-  };
-
-  const check = () => {
-    if (document.querySelector("[data-screenshot-ready='true']")) {
-      settle();
-      return;
-    }
-
-    window.setTimeout(check, 100);
-  };
-
-  check();
-});
+(async () => {
+  const deadline = Date.now() + 15000;
+  while (!document.querySelector("[data-screenshot-ready='true']")) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  await document.fonts.ready;
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))
+  );
+  return true;
+})();
 `;
 
 const MARKETING_HABITS = [
-  { category: "nutrition", name: "Prep lunch", targetCount: 1 },
-  { category: "productivity", name: "Deep work block", targetCount: 3 },
-  { category: "fitness", name: "Morning walk", targetCount: 1 },
-  { category: "nutrition", name: "Hydrate", targetCount: 4 },
-  { category: "productivity", name: "Plan tomorrow", targetCount: 1 },
-  { category: "fitness", name: "Stretch", targetCount: 1 },
-  { category: "nutrition", name: "Eat zucchini", targetCount: 1 },
+  { category: "nutrition", name: "Prep lunch", progress: 1, targetCount: 1 },
+  {
+    category: "productivity",
+    name: "Deep work block",
+    progress: 2,
+    targetCount: 3,
+  },
+  { category: "fitness", name: "Morning walk", progress: 1, targetCount: 1 },
+  { category: "nutrition", name: "Hydrate", progress: 3, targetCount: 4 },
+  {
+    category: "productivity",
+    name: "Plan tomorrow",
+    progress: 0,
+    targetCount: 1,
+  },
+  { category: "fitness", name: "Stretch", progress: 0, targetCount: 1 },
+  { category: "nutrition", name: "Eat zucchini", progress: 1, targetCount: 1 },
 ] as const;
 
-const COMPLETED_MARKETING_HABITS = new Map<string, number>([
-  ["Eat zucchini", 1],
-  ["Prep lunch", 1],
-  ["Deep work block", 2],
-  ["Morning walk", 1],
-  ["Hydrate", 3],
-]);
-
 const HISTORY_COMPLETION_PATTERN = [1, 0.85, 0.7, 1, 0.55, 0.85, 0.4] as const;
-
-export function getScreenshotModeConfig(): ScreenshotModeConfig {
-  return {
-    databasePath: process.env["ZUCCHINI_SCREENSHOT_DB_PATH"] ?? null,
-    outputPath: process.env["ZUCCHINI_SCREENSHOT_OUTPUT_PATH"] ?? null,
-    userDataPath: process.env["ZUCCHINI_SCREENSHOT_USER_DATA_PATH"] ?? null,
-  };
-}
 
 export function isScreenshotMode(): boolean {
   return process.env["ZUCCHINI_SCREENSHOT_MODE"] === "1";
@@ -111,7 +72,7 @@ async function waitForMainWindowLoad(window: BrowserWindow): Promise<void> {
 }
 
 export function configureScreenshotUserDataPath(app: App): void {
-  const { userDataPath } = getScreenshotModeConfig();
+  const userDataPath = process.env["ZUCCHINI_SCREENSHOT_USER_DATA_PATH"];
 
   if (!isScreenshotMode() || !userDataPath) {
     return;
@@ -122,7 +83,7 @@ export function configureScreenshotUserDataPath(app: App): void {
 }
 
 function seedMarketingHistory(
-  repository: AppRepository,
+  repository: SqliteAppRepository,
   todayDate: string,
   habits: TodayState["habits"]
 ): void {
@@ -142,8 +103,7 @@ function seedMarketingHistory(
 
     repository.history.ensureStatusRowsForDate(date);
     for (const [index, habit] of dailyHabits.entries()) {
-      const completedCount =
-        index < completedHabits ? (habit.targetCount ?? 1) : 0;
+      const completedCount = index < completedHabits ? habit.targetCount : 0;
       repository.history.setHabitProgress(date, habit.id, completedCount);
     }
     repository.history.saveDailySummary({
@@ -172,7 +132,7 @@ export function seedMarketingScreenshotData({
   repository,
   service,
 }: {
-  repository: AppRepository;
+  repository: SqliteAppRepository;
   service: ApplicationService;
 }): void {
   if (!isScreenshotMode() || service.read({ type: "habit.list" }).length > 0) {
@@ -180,28 +140,23 @@ export function seedMarketingScreenshotData({
   }
 
   let todayState = service.read({ type: "today.get" });
-  for (const habit of MARKETING_HABITS) {
+  for (const { category, name, targetCount } of MARKETING_HABITS) {
     todayState = service.execute({
       payload: {
-        category: habit.category,
+        category,
         frequency: "daily",
-        name: habit.name,
+        name,
         selectedWeekdays: null,
-        targetCount: habit.targetCount,
+        targetCount,
       },
       type: "habit.create",
     });
   }
 
-  for (const [name, count] of COMPLETED_MARKETING_HABITS) {
-    const habit = todayState.habits.find(
-      (candidate) => candidate.name === name
-    );
-    if (!habit) {
-      continue;
-    }
-
-    repository.history.setHabitProgress(todayState.date, habit.id, count);
+  for (const { id, name } of todayState.habits) {
+    const progress =
+      MARKETING_HABITS.find((habit) => habit.name === name)?.progress ?? 0;
+    repository.history.setHabitProgress(todayState.date, id, progress);
   }
 
   service.execute({
@@ -215,8 +170,12 @@ export async function captureMarketingScreenshot({
   app,
   log,
   window,
-}: CaptureMarketingScreenshotOptions): Promise<void> {
-  const { outputPath } = getScreenshotModeConfig();
+}: {
+  app: App;
+  log: Pick<Logger, "info">;
+  window: BrowserWindow;
+}): Promise<void> {
+  const outputPath = process.env["ZUCCHINI_SCREENSHOT_OUTPUT_PATH"];
 
   if (!outputPath) {
     throw new Error("Missing ZUCCHINI_SCREENSHOT_OUTPUT_PATH.");

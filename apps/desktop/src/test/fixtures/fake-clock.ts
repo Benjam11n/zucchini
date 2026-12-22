@@ -1,10 +1,6 @@
 import type { Clock } from "@/shared/domain/clock";
-import { addDays } from "@/shared/domain/date-key";
 
 export class FakeClock implements Clock {
-  readonly addDays = addDays;
-
-  private readonly comparisonLocale = "en";
   private readonly today: string;
   private readonly nowIso: string;
   private readonly tz: string;
@@ -21,10 +17,6 @@ export class FakeClock implements Clock {
 
   todayKey(): string {
     return this.today;
-  }
-
-  compareDateKeys(left: string, right: string): number {
-    return left.localeCompare(right, this.comparisonLocale);
   }
 
   timezone(): string {

@@ -1,11 +1,4 @@
 import type { DayStatusKind } from "./day-status";
-/**
- * Pure streak rules for settled and in-progress days.
- *
- * This module answers questions like "what happens to the streak when a day is
- * completed, missed, or saved by a freeze?" without depending on UI or
- * persistence code.
- */
 import { awardedFreezeCountForStreak } from "./freeze";
 
 interface RollingStreakState {

@@ -1,107 +1,65 @@
 import { Pause, Play, RotateCcw, SkipForward } from "lucide-react";
 
+import {
+  resetFocusTimer,
+  skipBreak,
+  toggleFocusTimer,
+} from "@/renderer/features/focus/state/focus-timer-actions";
 import { Button } from "@/renderer/shared/components/ui/button";
-import { normalizeDurationInputValue } from "@/renderer/shared/components/ui/duration-input-utils";
-import { MS_PER_SECOND } from "@/renderer/shared/lib/time";
+import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
+import type { PomodoroTimerSettings } from "@/shared/domain/settings";
+
+const BUTTON_CLASS_NAME = "h-11 min-w-36 px-6 text-base";
 
 interface FocusTimerActionsProps {
-  durationDraft: { minutesInput: string; secondsInput: string };
-  focusDurationMs: number;
-  primaryActionLabel: string;
-  secondaryAction: {
-    kind: "reset" | "skip-break";
-    label: string;
-  } | null;
-  status: "idle" | "paused" | "running";
-  commitDuration: (durationSeconds: number) => number;
-  onPause: () => void;
-  onReset: () => void;
-  onResume: () => void;
-  onSkipBreak: () => void;
-  onStart: (focusDurationMs: number) => void;
+  settings: PomodoroTimerSettings;
+  timerState: PersistedFocusTimerState;
 }
 
 export function FocusTimerActions({
-  durationDraft,
-  focusDurationMs,
-  primaryActionLabel,
-  secondaryAction,
-  status,
-  commitDuration,
-  onPause,
-  onReset,
-  onResume,
-  onSkipBreak,
-  onStart,
+  settings,
+  timerState: { breakVariant, phase, status },
 }: FocusTimerActionsProps) {
-  const isIdle = status === "idle";
-  const isPaused = status === "paused";
-  const isRunning = status === "running";
-
-  function handlePrimaryAction() {
-    if (isPaused) {
-      onResume();
-      return;
-    }
-
-    const nextDurationSeconds = normalizeDurationInputValue(
-      durationDraft.minutesInput,
-      durationDraft.secondsInput,
-      1,
-      60 * 60
-    );
-
-    onStart(
-      commitDuration(
-        nextDurationSeconds === null
-          ? Math.round(focusDurationMs / MS_PER_SECOND)
-          : nextDurationSeconds
-      )
-    );
-  }
-
   return (
     <div className="flex flex-wrap justify-center gap-2.5">
-      {isIdle || isPaused ? (
+      {status === "running" ? (
         <Button
-          className="h-11 min-w-36 px-6 text-base"
-          onClick={handlePrimaryAction}
-        >
-          <Play className="size-4" />
-          {primaryActionLabel}
-        </Button>
-      ) : null}
-
-      {isRunning ? (
-        <Button
-          className="h-11 min-w-36 px-6 text-base"
-          onClick={onPause}
+          className={BUTTON_CLASS_NAME}
+          onClick={() => toggleFocusTimer(settings)}
           variant="secondary"
         >
           <Pause className="size-4" />
           Pause
         </Button>
-      ) : null}
-
-      {secondaryAction ? (
+      ) : (
         <Button
-          className="h-11 min-w-36 px-6 text-base"
-          onClick={
-            secondaryAction.kind === "skip-break" ? onSkipBreak : onReset
-          }
+          className={BUTTON_CLASS_NAME}
+          onClick={() => toggleFocusTimer(settings)}
+        >
+          <Play className="size-4" />
+          {status === "paused" ? "Resume" : "Start"}
+        </Button>
+      )}
+
+      {phase === "break" ? (
+        <Button
+          className={BUTTON_CLASS_NAME}
+          onClick={() => skipBreak(settings)}
           variant="outline"
         >
-          {secondaryAction.kind === "skip-break" ? (
-            <>
-              <SkipForward className="size-4" />
-              {secondaryAction.label}
-            </>
-          ) : (
-            <>
-              <RotateCcw className="size-4" />
-              {secondaryAction.label}
-            </>
-          )}
+          <SkipForward className="size-4" />
+          Skip {breakVariant} break
+        </Button>
+      ) : null}
+
+      {phase === "focus" && status !== "idle" ? (
+        <Button
+          className={BUTTON_CLASS_NAME}
+          onClick={() => void resetFocusTimer(settings)}
+          variant="outline"
+        >
+          <RotateCcw className="size-4" />
+          Reset
         </Button>
       ) : null}
     </div>

@@ -1,4 +1,4 @@
-import type { LoggerPort } from "@/main/app/ports";
+import type { Logger } from "@/main/app/logger";
 import { configureSessionSecurity } from "@/main/app/session-security";
 
 type PermissionCheckHandler = (
@@ -15,7 +15,7 @@ type PermissionRequestHandler = (
 ) => void;
 
 interface SessionSecurityHarness {
-  log: LoggerPort;
+  log: Logger;
   permissionCheckHandler: PermissionCheckHandler | null;
   permissionRequestHandler: PermissionRequestHandler | null;
 }
@@ -24,7 +24,7 @@ describe("configureSessionSecurity()", () => {
   function createHarness(): SessionSecurityHarness {
     let permissionCheckHandler: PermissionCheckHandler | null = null;
     let permissionRequestHandler: PermissionRequestHandler | null = null;
-    const log: LoggerPort = {
+    const log: Logger = {
       error: vi.fn(),
       info: vi.fn(),
       warn: vi.fn(),
@@ -33,10 +33,10 @@ describe("configureSessionSecurity()", () => {
     configureSessionSecurity(
       {
         setPermissionCheckHandler(handler) {
-          permissionCheckHandler = handler;
+          permissionCheckHandler = handler as PermissionCheckHandler;
         },
         setPermissionRequestHandler(handler) {
-          permissionRequestHandler = handler;
+          permissionRequestHandler = handler as PermissionRequestHandler;
         },
       },
       log

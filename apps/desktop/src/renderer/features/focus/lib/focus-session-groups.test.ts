@@ -1,339 +1,111 @@
 import type { FocusSession } from "@/shared/domain/focus-session";
 
-import { buildFocusHistorySessions } from "./focus-session-groups";
+import { buildFocusRuns } from "./focus-session-groups";
+import {
+  createIdleFocusTimerState,
+  createRunningFocusTimerState,
+} from "./focus-timer-state";
 
-function createFocusSession(input: {
-  completedAt: string;
-  completedDate: string;
-  durationSeconds?: number;
-  entryKind?: FocusSession["entryKind"];
-  id: number;
-  startedAt: string;
-  timerSessionId?: string;
-}): FocusSession {
+const at = (time: string) => `2026-03-13T${time}:00.000Z`;
+
+function createSession(
+  start: string,
+  end: string,
+  overrides: Partial<FocusSession> = {}
+): FocusSession {
   return {
-    completedAt: input.completedAt,
-    completedDate: input.completedDate,
-    durationSeconds: input.durationSeconds ?? 1500,
-    entryKind: input.entryKind ?? "completed",
-    id: input.id,
-    startedAt: input.startedAt,
-    timerSessionId: input.timerSessionId ?? `timer-session-${input.id}`,
+    completedAt: at(end),
+    completedDate: "2026-03-13",
+    durationSeconds: (Date.parse(at(end)) - Date.parse(at(start))) / 1000,
+    entryKind: "completed",
+    id: Date.parse(at(start)),
+    startedAt: at(start),
+    timerSessionId: "run-1",
+    ...overrides,
   };
 }
 
-describe("focus session groups", () => {
-  it("creates one history session from a single focus entry", () => {
-    const sessions = buildFocusHistorySessions([
-      createFocusSession({
-        completedAt: "2026-03-13T09:25:00.000Z",
-        completedDate: "2026-03-13",
-        id: 1,
-        startedAt: "2026-03-13T09:00:00.000Z",
-      }),
+const getSegments = (...args: Parameters<typeof buildFocusRuns>) =>
+  buildFocusRuns(...args)[0]?.segments.map(
+    ({ durationMinutes, kind, startOffsetMinutes }) => [
+      kind,
+      startOffsetMinutes,
+      durationMinutes,
+    ]
+  );
+
+describe("buildFocusRuns()", () => {
+  it("groups sessions by timer run, newest run first", () => {
+    const runs = buildFocusRuns([
+      createSession("09:00", "09:25"),
+      createSession("09:30", "09:55", { timerSessionId: "run-2" }),
+      createSession("11:00", "11:25", { timerSessionId: "run-2" }),
     ]);
 
-    expect(sessions).toHaveLength(1);
-    expect(sessions[0]).toMatchObject({
-      completedLoopCount: 1,
-      hasPartialEntry: false,
-      sessionSpanMinutes: 25,
-      totalDurationSeconds: 1500,
-    });
-    expect(sessions[0]?.timelineSegments).toHaveLength(1);
+    expect(runs.map(({ id }) => id)).toEqual(["run-2", "run-1"]);
+    expect(runs[0]).toMatchObject({ completedCount: 2, spanMinutes: 115 });
   });
 
-  it("groups entries by a shared timer session id even with long gaps", () => {
-    const sessions = buildFocusHistorySessions([
-      createFocusSession({
-        completedAt: "2026-03-13T11:25:00.000Z",
-        completedDate: "2026-03-13",
-        id: 2,
-        startedAt: "2026-03-13T11:00:00.000Z",
-        timerSessionId: "timer-session-shared",
-      }),
-      createFocusSession({
-        completedAt: "2026-03-13T09:25:00.000Z",
-        completedDate: "2026-03-13",
-        id: 1,
-        startedAt: "2026-03-13T09:00:00.000Z",
-        timerSessionId: "timer-session-shared",
-      }),
+  it("derives breaks and a partial ending", () => {
+    const sessions = [
+      createSession("10:45", "10:57", { entryKind: "partial" }),
+      createSession("09:50", "10:15"),
+      createSession("09:00", "09:25"),
+    ];
+
+    expect(getSegments(sessions)).toEqual([
+      ["focus", 0, 25],
+      ["break", 25, 25],
+      ["focus", 50, 25],
+      ["break", 75, 30],
+      ["partial", 105, 12],
     ]);
-
-    expect(sessions).toHaveLength(1);
-    expect(sessions[0]?.completedLoopCount).toBe(2);
-    expect(sessions[0]?.idleGapMinutesBetweenEntries).toStrictEqual([95]);
-  });
-
-  it("never merges close entries from different timer session ids", () => {
-    const sessions = buildFocusHistorySessions([
-      createFocusSession({
-        completedAt: "2026-03-13T09:55:00.000Z",
-        completedDate: "2026-03-13",
-        id: 2,
-        startedAt: "2026-03-13T09:30:00.000Z",
-        timerSessionId: "timer-session-2",
-      }),
-      createFocusSession({
-        completedAt: "2026-03-13T09:25:00.000Z",
-        completedDate: "2026-03-13",
-        id: 1,
-        startedAt: "2026-03-13T09:00:00.000Z",
-        timerSessionId: "timer-session-1",
-      }),
-    ]);
-
-    expect(sessions).toHaveLength(2);
-    expect(sessions.map((session) => session.completedLoopCount)).toStrictEqual(
-      [1, 1]
-    );
-  });
-
-  it("keeps newer history sessions before older ones", () => {
-    const sessions = buildFocusHistorySessions([
-      createFocusSession({
-        completedAt: "2026-03-12T09:25:00.000Z",
-        completedDate: "2026-03-12",
-        id: 1,
-        startedAt: "2026-03-12T09:00:00.000Z",
-      }),
-      createFocusSession({
-        completedAt: "2026-03-13T09:25:00.000Z",
-        completedDate: "2026-03-13",
-        id: 2,
-        startedAt: "2026-03-13T09:00:00.000Z",
-      }),
-    ]);
-
-    expect(sessions.map((session) => session.date)).toStrictEqual([
-      "2026-03-13",
-      "2026-03-12",
-    ]);
-  });
-
-  it("drops malformed entries without crashing", () => {
-    const sessions = buildFocusHistorySessions([
-      createFocusSession({
-        completedAt: "2026-03-13T09:25:00.000Z",
-        completedDate: "2026-03-13",
-        id: 1,
-        startedAt: "2026-03-13T09:00:00.000Z",
-      }),
-      createFocusSession({
-        completedAt: "2026-03-13T09:00:00.000Z",
-        completedDate: "2026-03-13",
-        id: 2,
-        startedAt: "2026-03-13T09:25:00.000Z",
-      }),
-    ]);
-
-    expect(sessions).toHaveLength(1);
-    expect(sessions[0]?.completedLoopCount).toBe(1);
-  });
-
-  it("derives timeline offsets for completed loops, breaks, and a partial ending", () => {
-    const [session] = buildFocusHistorySessions([
-      createFocusSession({
-        completedAt: "2026-03-13T10:57:00.000Z",
-        completedDate: "2026-03-13",
-        durationSeconds: 720,
-        entryKind: "partial",
-        id: 3,
-        startedAt: "2026-03-13T10:45:00.000Z",
-        timerSessionId: "timer-session-mixed",
-      }),
-      createFocusSession({
-        completedAt: "2026-03-13T10:15:00.000Z",
-        completedDate: "2026-03-13",
-        id: 2,
-        startedAt: "2026-03-13T09:50:00.000Z",
-        timerSessionId: "timer-session-mixed",
-      }),
-      createFocusSession({
-        completedAt: "2026-03-13T09:25:00.000Z",
-        completedDate: "2026-03-13",
-        id: 1,
-        startedAt: "2026-03-13T09:00:00.000Z",
-        timerSessionId: "timer-session-mixed",
-      }),
-    ]);
-
-    expect(session).toMatchObject({
-      completedLoopCount: 2,
+    expect(buildFocusRuns(sessions)[0]).toMatchObject({
+      breakCount: 2,
+      completedCount: 2,
       hasPartialEntry: true,
-      sessionSpanMinutes: 117,
+      spanMinutes: 117,
     });
-    expect(session?.timelineSegments).toMatchObject([
-      {
-        durationSeconds: 1500,
-        endOffsetMinutes: 25,
-        entryKind: "completed",
-        kind: "entry",
-        startOffsetMinutes: 0,
-      },
-      {
-        durationMinutes: 25,
-        endOffsetMinutes: 50,
-        kind: "break",
-        startOffsetMinutes: 25,
-      },
-      {
-        durationSeconds: 1500,
-        endOffsetMinutes: 75,
-        entryKind: "completed",
-        kind: "entry",
-        startOffsetMinutes: 50,
-      },
-      {
-        durationMinutes: 30,
-        endOffsetMinutes: 105,
-        kind: "break",
-        startOffsetMinutes: 75,
-      },
-      {
-        durationSeconds: 720,
-        endOffsetMinutes: 117,
-        entryKind: "partial",
-        kind: "entry",
-        startOffsetMinutes: 105,
-      },
-    ]);
+  });
+
+  it("shows paused time", () => {
     expect(
-      session?.timelineSegments.every((segment) => segment.widthPercent > 0)
-    ).toBeTruthy();
-  });
-
-  it("renders paused time as its own timeline segment", () => {
-    const [session] = buildFocusHistorySessions([
-      createFocusSession({
-        completedAt: "2026-03-13T09:35:00.000Z",
-        completedDate: "2026-03-13",
-        durationSeconds: 1500,
-        id: 1,
-        startedAt: "2026-03-13T09:00:00.000Z",
-        timerSessionId: "timer-session-paused",
-      }),
-    ]);
-
-    expect(session).toMatchObject({
-      hasPausedTime: true,
-      sessionSpanMinutes: 35,
-      totalDurationSeconds: 1500,
-    });
-    expect(session?.timelineSegments).toMatchObject([
-      {
-        durationSeconds: 1500,
-        endOffsetMinutes: 25,
-        kind: "entry",
-        startOffsetMinutes: 0,
-      },
-      {
-        durationMinutes: 10,
-        endOffsetMinutes: 35,
-        kind: "pause",
-        startOffsetMinutes: 25,
-      },
+      getSegments([createSession("09:00", "09:35", { durationSeconds: 1500 })])
+    ).toEqual([
+      ["focus", 0, 25],
+      ["pause", 25, 10],
     ]);
   });
 
-  it("shows a completed short break before the next focus is persisted", () => {
-    const [session] = buildFocusHistorySessions(
-      [
-        createFocusSession({
-          completedAt: "2026-03-13T09:25:00.000Z",
-          completedDate: "2026-03-13",
-          id: 1,
-          startedAt: "2026-03-13T09:00:00.000Z",
-          timerSessionId: "timer-session-active",
-        }),
-      ],
+  it("shows a break before the next session is saved", () => {
+    const nextFocus = createRunningFocusTimerState(
+      new Date(at("09:30")),
+      1_500_000,
+      1,
+      "run-1"
+    );
+
+    expect(getSegments([createSession("09:00", "09:25")], nextFocus)).toEqual([
+      ["focus", 0, 25],
+      ["break", 25, 5],
+    ]);
+  });
+
+  it("keeps the last long break once the timer is idle", () => {
+    const idle = createIdleFocusTimerState(
+      new Date(at("09:40")),
+      1_500_000,
+      0,
       {
-        breakVariant: null,
-        completedFocusCycles: 1,
-        cycleId: "active-cycle",
-        endsAt: "2026-03-13T09:55:00.000Z",
-        focusDurationMs: 1_500_000,
-        lastCompletedBreak: null,
-        lastUpdatedAt: "2026-03-13T09:30:00.000Z",
-        phase: "focus",
-        remainingMs: 1_500_000,
-        startedAt: "2026-03-13T09:30:00.000Z",
-        status: "running",
-        timerSessionId: "timer-session-active",
+        completedAt: at("09:40"),
+        timerSessionId: "run-1",
+        variant: "long",
       }
     );
 
-    expect(session).toMatchObject({
-      completedLoopCount: 1,
-      sessionSpanMinutes: 30,
-    });
-    expect(session?.timelineSegments).toMatchObject([
-      {
-        durationSeconds: 1500,
-        endOffsetMinutes: 25,
-        entryKind: "completed",
-        kind: "entry",
-        startOffsetMinutes: 0,
-      },
-      {
-        durationMinutes: 5,
-        endOffsetMinutes: 30,
-        kind: "break",
-        startOffsetMinutes: 25,
-      },
-    ]);
-  });
-
-  it("keeps the final long break in history after the set returns to idle", () => {
-    const [session] = buildFocusHistorySessions(
-      [
-        createFocusSession({
-          completedAt: "2026-03-13T09:25:00.000Z",
-          completedDate: "2026-03-13",
-          id: 1,
-          startedAt: "2026-03-13T09:00:00.000Z",
-          timerSessionId: "timer-session-final-break",
-        }),
-      ],
-      {
-        breakVariant: null,
-        completedFocusCycles: 0,
-        cycleId: null,
-        endsAt: null,
-        focusDurationMs: 1_500_000,
-        lastCompletedBreak: {
-          completedAt: "2026-03-13T09:40:00.000Z",
-          timerSessionId: "timer-session-final-break",
-          variant: "long",
-        },
-        lastUpdatedAt: "2026-03-13T09:40:00.000Z",
-        phase: "focus",
-        remainingMs: 1_500_000,
-        startedAt: null,
-        status: "idle",
-        timerSessionId: null,
-      }
-    );
-
-    expect(session).toMatchObject({
-      completedLoopCount: 1,
-      sessionSpanMinutes: 40,
-    });
-    expect(session?.timelineSegments).toMatchObject([
-      {
-        durationSeconds: 1500,
-        endOffsetMinutes: 25,
-        entryKind: "completed",
-        kind: "entry",
-        startOffsetMinutes: 0,
-      },
-      {
-        durationMinutes: 15,
-        endOffsetMinutes: 40,
-        kind: "break",
-        startOffsetMinutes: 25,
-      },
+    expect(getSegments([createSession("09:00", "09:25")], idle)).toEqual([
+      ["focus", 0, 25],
+      ["break", 25, 15],
     ]);
   });
 });

@@ -1,19 +1,13 @@
-import { ArrowRight, ListChecks } from "lucide-react";
-import { useMemo } from "react";
+import { ArrowRight } from "lucide-react";
 
-import { splitTodayHabits } from "@/renderer/features/today/lib/split-today-habits";
-import { HISTORY_STATUS_UI } from "@/renderer/shared/components/app/history-status/lib/history-status-ui";
-import { Badge } from "@/renderer/shared/components/ui/badge";
+import { HabitChecklist } from "@/renderer/features/today/components/habit-checklist/habit-checklist";
+import { PeriodicHabitChecklist } from "@/renderer/features/today/components/periodic-habit-checklist/periodic-habit-checklist";
+import { HistoryStatusBadge } from "@/renderer/shared/components/app/history-status/history-status-badge/history-status-badge";
 import { Button } from "@/renderer/shared/components/ui/button";
-import {
-  getActivityBadgeLabel,
-  getActivityStatus,
-} from "@/renderer/shared/history/history-summary";
+import { getActivityStatus } from "@/renderer/shared/history/history-summary";
 import { formatDateKey } from "@/shared/domain/date-format";
+import { isDailyHabit } from "@/shared/domain/habit";
 import type { HistoryDay } from "@/shared/domain/history";
-
-import { HabitChecklist } from "../habit-checklist/habit-checklist";
-import { PeriodicHabitChecklist } from "../periodic-habit-checklist/periodic-habit-checklist";
 
 interface HistoricalTodayViewProps {
   day: HistoryDay;
@@ -24,23 +18,10 @@ export function HistoricalTodayView({
   day,
   onReturnToToday,
 }: HistoricalTodayViewProps) {
-  const { completedDailyHabitCount, dailyHabits, periodicHabits } = useMemo(
-    () => splitTodayHabits(day.habits),
-    [day.habits]
-  );
-  const title = formatDateKey(day.date, "shortDateWithDayShort");
-  const activityStatus = getActivityStatus(day.summary, false);
-  const activityLabel = getActivityBadgeLabel(day.summary, false);
-
   return (
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-3">
-        <Badge
-          className={HISTORY_STATUS_UI[activityStatus].badgeClassName}
-          variant="outline"
-        >
-          {activityLabel}
-        </Badge>
+        <HistoryStatusBadge status={getActivityStatus(day.summary)} />
         <Button
           onClick={onReturnToToday}
           size="sm"
@@ -52,22 +33,15 @@ export function HistoricalTodayView({
         </Button>
       </div>
       <HabitChecklist
-        completedCount={completedDailyHabitCount}
         emptyMessage="No daily habits were tracked on this day."
-        habits={dailyHabits}
-        icon={ListChecks}
-        readOnly
-        title={title}
+        habits={day.habits.filter(isDailyHabit)}
+        title={formatDateKey(day.date, "shortDateWithDayShort")}
       />
-
-      {periodicHabits.length > 0 || (day.focusQuotaGoals ?? []).length > 0 ? (
-        <PeriodicHabitChecklist
-          dateKey={day.date}
-          focusQuotaGoals={day.focusQuotaGoals ?? []}
-          habits={periodicHabits}
-          readOnly
-        />
-      ) : null}
+      <PeriodicHabitChecklist
+        dateKey={day.date}
+        focusQuotaGoals={day.focusQuotaGoals}
+        habits={day.habits.filter((habit) => !isDailyHabit(habit))}
+      />
     </div>
   );
 }

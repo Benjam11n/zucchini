@@ -1,7 +1,5 @@
-import type { HistoryTrendPoint } from "@/renderer/features/history/lib/history-timeline";
-
 interface TrendLineProps {
-  points: HistoryTrendPoint[];
+  points: { date: string; percent: number }[];
 }
 
 export function TrendLine({ points }: TrendLineProps) {
@@ -13,20 +11,14 @@ export function TrendLine({ points }: TrendLineProps) {
     );
   }
 
-  const getTrendCoordinate = (point: HistoryTrendPoint, index: number) => ({
+  const coordinates = points.map(({ date, percent }, index) => ({
+    date,
     x:
       points.length === 1
         ? 100
         : Math.round((index / (points.length - 1)) * 200),
-    y: Math.round(90 - point.percent * 0.8),
-  });
-  const path = points
-    .map((point, index) => {
-      const { x, y } = getTrendCoordinate(point, index);
-
-      return `${index === 0 ? "M" : "L"} ${x} ${y}`;
-    })
-    .join(" ");
+    y: Math.round(90 - percent * 0.8),
+  }));
 
   return (
     <svg
@@ -45,28 +37,24 @@ export function TrendLine({ points }: TrendLineProps) {
           y2={y}
         />
       ))}
-      <path
+      <polyline
         className="stroke-primary"
-        d={path}
         fill="none"
+        points={coordinates.map(({ x, y }) => `${x},${y}`).join(" ")}
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeWidth="3"
       />
-      {points.map((point, index) => {
-        const { x, y } = getTrendCoordinate(point, index);
-
-        return (
-          <circle
-            className="fill-background stroke-primary"
-            cx={x}
-            cy={y}
-            key={point.date}
-            r={index === points.length - 1 ? 3.5 : 2.5}
-            strokeWidth="2"
-          />
-        );
-      })}
+      {coordinates.map(({ date, x, y }, index) => (
+        <circle
+          className="fill-background stroke-primary"
+          cx={x}
+          cy={y}
+          key={date}
+          r={index === points.length - 1 ? 3.5 : 2.5}
+          strokeWidth="2"
+        />
+      ))}
     </svg>
   );
 }

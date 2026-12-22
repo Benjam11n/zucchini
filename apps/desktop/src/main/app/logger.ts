@@ -3,101 +3,43 @@ import path from "node:path";
 
 import type { App } from "electron";
 
-import type { LoggerPort } from "@/main/app/ports";
+export type Logger = ReturnType<typeof createDesktopLogger>;
 
-type DesktopLoggerAppPort = Pick<App, "getPath">;
-
-interface CreateDesktopLoggerOptions {
-  app: DesktopLoggerAppPort;
-  clock?: () => Date;
+// Errors have no enumerable properties, so JSON would drop them.
+function serializeErrors(_key: string, value: unknown): unknown {
+  return value instanceof Error
+    ? { message: value.message, name: value.name, stack: value.stack }
+    : value;
 }
 
-interface LogRecord {
-  details: unknown[];
-  level: "error" | "info" | "warn";
-  message: string;
-  timestamp: string;
-}
+/** Writes one JSON record per line to the console and `main.log`. */
+export function createDesktopLogger(app: Pick<App, "getPath">) {
+  function write(
+    level: "error" | "info" | "warn",
+    message: unknown,
+    details: unknown[]
+  ): void {
+    const line = `${JSON.stringify(
+      { details, level, message, timestamp: new Date().toISOString() },
+      serializeErrors
+    )}\n`;
+    (level === "error" ? process.stderr : process.stdout).write(line);
 
-const LOG_FILE_NAME = "main.log";
-
-function normalizeLogValue(value: unknown): unknown {
-  if (value instanceof Error) {
-    return {
-      message: value.message,
-      name: value.name,
-      stack: value.stack,
-    };
+    try {
+      const logDirectory = app.getPath("logs");
+      mkdirSync(logDirectory, { recursive: true });
+      appendFileSync(path.join(logDirectory, "main.log"), line);
+    } catch (error) {
+      process.stderr.write(`Failed to write the log file: ${String(error)}\n`);
+    }
   }
-
-  return value;
-}
-
-function safeSerializeValue(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  try {
-    return JSON.stringify(normalizeLogValue(value));
-  } catch {
-    return String(value);
-  }
-}
-
-function createLogRecord(
-  level: LogRecord["level"],
-  args: unknown[],
-  now: Date
-): LogRecord {
-  const [message, ...details] = args;
 
   return {
-    details: details.map((detail) => normalizeLogValue(detail)),
-    level,
-    message:
-      typeof message === "string" ? message : safeSerializeValue(message),
-    timestamp: now.toISOString(),
-  };
-}
-
-function writeLogRecord(
-  app: DesktopLoggerAppPort,
-  clock: NonNullable<CreateDesktopLoggerOptions["clock"]>,
-  level: LogRecord["level"],
-  args: unknown[]
-): void {
-  const record = createLogRecord(level, args, clock());
-  const serialized = `${JSON.stringify(record)}\n`;
-  const stream = level === "error" ? process.stderr : process.stdout;
-
-  try {
-    const logDirectoryPath = app.getPath("logs");
-    mkdirSync(logDirectoryPath, {
-      recursive: true,
-    });
-    appendFileSync(
-      path.join(logDirectoryPath, LOG_FILE_NAME),
-      serialized,
-      "utf-8"
-    );
-  } catch (logWriteError) {
-    stream.write(
-      `${serialized.trimEnd()} ${safeSerializeValue(logWriteError)}\n`
-    );
-    return;
-  }
-
-  stream.write(serialized);
-}
-
-export function createDesktopLogger({
-  app,
-  clock = () => new Date(),
-}: CreateDesktopLoggerOptions): LoggerPort {
-  return {
-    error: (...args) => writeLogRecord(app, clock, "error", args),
-    info: (...args) => writeLogRecord(app, clock, "info", args),
-    warn: (...args) => writeLogRecord(app, clock, "warn", args),
+    error: (message?: unknown, ...details: unknown[]) =>
+      write("error", message, details),
+    info: (message?: unknown, ...details: unknown[]) =>
+      write("info", message, details),
+    warn: (message?: unknown, ...details: unknown[]) =>
+      write("warn", message, details),
   };
 }

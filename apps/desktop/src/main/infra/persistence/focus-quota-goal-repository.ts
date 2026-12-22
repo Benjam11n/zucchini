@@ -1,12 +1,13 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 
 import { focusQuotaGoals } from "@/main/infra/db/schema";
 import type { SqliteDatabaseClient } from "@/main/infra/db/sqlite-client";
-import {
-  normalizeFocusQuotaTargetMinutes,
-  normalizeGoalFrequency,
-} from "@/shared/domain/goal";
+import { normalizeGoalFrequency } from "@/shared/domain/goal";
 import type { FocusQuotaGoal, GoalFrequency } from "@/shared/domain/goal";
+
+function mapGoal(row: typeof focusQuotaGoals.$inferSelect): FocusQuotaGoal {
+  return { ...row, frequency: normalizeGoalFrequency(row.frequency) };
+}
 
 export class SqliteFocusQuotaGoalRepository {
   private readonly client: SqliteDatabaseClient;
@@ -16,27 +17,34 @@ export class SqliteFocusQuotaGoalRepository {
   }
 
   getGoals(): FocusQuotaGoal[] {
-    return this.client.run("getFocusQuotaGoals", () => {
-      const rows = this.client
-        .getDrizzle()
-        .select()
-        .from(focusQuotaGoals)
-        .where(eq(focusQuotaGoals.isArchived, false))
-        .orderBy(asc(focusQuotaGoals.frequency), asc(focusQuotaGoals.id))
-        .all();
+    return this.client.db
+      .select()
+      .from(focusQuotaGoals)
+      .where(eq(focusQuotaGoals.isArchived, false))
+      .orderBy(asc(focusQuotaGoals.frequency), asc(focusQuotaGoals.id))
+      .all()
+      .map(mapGoal);
+  }
 
-      return rows.map((row) => ({
-        archivedAt: row.archivedAt,
-        createdAt: row.createdAt,
-        frequency: normalizeGoalFrequency(row.frequency),
-        id: row.id,
-        isArchived: row.isArchived,
-        targetMinutes: normalizeFocusQuotaTargetMinutes(
-          normalizeGoalFrequency(row.frequency),
-          row.targetMinutes
-        ),
-      }));
-    });
+  /** The newest goal per frequency that existed on `date`. */
+  getGoalsOnDate(date: string): FocusQuotaGoal[] {
+    const goals = this.client.db
+      .select()
+      .from(focusQuotaGoals)
+      .orderBy(asc(focusQuotaGoals.frequency), desc(focusQuotaGoals.createdAt))
+      .all()
+      .map(mapGoal)
+      .filter(
+        ({ archivedAt, createdAt }) =>
+          createdAt.slice(0, 10) <= date &&
+          (archivedAt === null || archivedAt.slice(0, 10) > date)
+      );
+
+    return goals.filter(
+      (goal, index) =>
+        goals.findIndex(({ frequency }) => frequency === goal.frequency) ===
+        index
+    );
   }
 
   upsertGoal(
@@ -44,96 +52,56 @@ export class SqliteFocusQuotaGoalRepository {
     targetMinutes: number,
     createdAt: string
   ): void {
-    this.client.run("upsertFocusQuotaGoal", () => {
-      const normalizedTargetMinutes = normalizeFocusQuotaTargetMinutes(
-        frequency,
-        targetMinutes
-      );
-      const existing = this.client
-        .getDrizzle()
-        .select()
-        .from(focusQuotaGoals)
-        .where(
-          and(
-            eq(focusQuotaGoals.frequency, frequency),
-            eq(focusQuotaGoals.isArchived, false)
-          )
-        )
-        .get();
+    const existing = this.getGoals().find(
+      (goal) => goal.frequency === frequency
+    );
+    if (existing?.targetMinutes === targetMinutes) {
+      return;
+    }
 
-      if (existing) {
-        if (existing.targetMinutes === normalizedTargetMinutes) {
-          return;
-        }
+    if (existing) {
+      this.archiveGoal(existing.id, createdAt);
+    }
 
-        this.client
-          .getDrizzle()
-          .update(focusQuotaGoals)
-          .set({
-            archivedAt: createdAt,
-            isArchived: true,
-          })
-          .where(eq(focusQuotaGoals.id, existing.id))
-          .run();
-      }
-
-      this.client
-        .getDrizzle()
-        .insert(focusQuotaGoals)
-        .values({
-          archivedAt: null,
-          createdAt,
-          frequency,
-          isArchived: false,
-          targetMinutes: normalizedTargetMinutes,
-        })
-        .run();
-    });
+    this.client.db
+      .insert(focusQuotaGoals)
+      .values({ createdAt, frequency, targetMinutes })
+      .run();
   }
 
   archiveGoal(goalId: number, archivedAt: string): void {
-    this.client.run("archiveFocusQuotaGoal", () => {
-      this.client
-        .getDrizzle()
-        .update(focusQuotaGoals)
-        .set({ archivedAt, isArchived: true })
-        .where(eq(focusQuotaGoals.id, goalId))
-        .run();
-    });
+    this.client.db
+      .update(focusQuotaGoals)
+      .set({ archivedAt, isArchived: true })
+      .where(eq(focusQuotaGoals.id, goalId))
+      .run();
   }
 
   unarchiveGoal(goalId: number, restoredAt: string): void {
-    this.client.run("unarchiveFocusQuotaGoal", () => {
-      const goal = this.client
-        .getDrizzle()
-        .select()
-        .from(focusQuotaGoals)
-        .where(eq(focusQuotaGoals.id, goalId))
-        .get();
+    const goal = this.client.db
+      .select()
+      .from(focusQuotaGoals)
+      .where(eq(focusQuotaGoals.id, goalId))
+      .get();
+    if (!goal) {
+      return;
+    }
 
-      if (!goal) {
-        return;
-      }
-
-      this.client
-        .getDrizzle()
-        .update(focusQuotaGoals)
-        .set({ archivedAt: restoredAt, isArchived: true })
-        .where(
-          and(
-            eq(focusQuotaGoals.frequency, goal.frequency),
-            eq(focusQuotaGoals.isArchived, false),
-            sql`${focusQuotaGoals.id} <> ${goalId}`
-          )
+    this.client.db
+      .update(focusQuotaGoals)
+      .set({ archivedAt: restoredAt, isArchived: true })
+      .where(
+        and(
+          eq(focusQuotaGoals.frequency, goal.frequency),
+          eq(focusQuotaGoals.isArchived, false),
+          ne(focusQuotaGoals.id, goalId)
         )
-        .run();
-
-      this.client
-        .getDrizzle()
-        .update(focusQuotaGoals)
-        .set({ archivedAt: null, isArchived: false })
-        .where(eq(focusQuotaGoals.id, goalId))
-        .run();
-    });
+      )
+      .run();
+    this.client.db
+      .update(focusQuotaGoals)
+      .set({ archivedAt: null, isArchived: false })
+      .where(eq(focusQuotaGoals.id, goalId))
+      .run();
   }
 }

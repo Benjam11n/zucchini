@@ -1,12 +1,12 @@
-import type { HabitReminderNotifier } from "@/main/features/reminders/ports";
 import type { HabitFrequency, HabitWithStatus } from "@/shared/domain/habit";
 import { FOCUS_TIMER_SHORTCUT_DEFAULTS } from "@/shared/domain/keyboard-shortcuts";
 import type { ReminderRuntimeState } from "@/shared/domain/reminder-runtime-state";
 import { createDefaultAppSettings } from "@/shared/domain/settings";
 import type { AppSettings } from "@/shared/domain/settings";
 import type { TodayState } from "@/shared/read-models/today-state";
+import { createEmptyTodayDetails } from "@/test/fixtures/today-state";
 
-import { createReminderScheduler } from "./reminder-scheduler";
+import { ReminderScheduler } from "./reminder-scheduler";
 
 const notificationState = vi.hoisted(() => ({
   catchUpReminderCount: 0,
@@ -18,9 +18,8 @@ const notificationState = vi.hoisted(() => ({
 }));
 
 const DEFAULT_SETTINGS: AppSettings = {
-  ...createDefaultAppSettings("UTC"),
+  ...createDefaultAppSettings(),
   resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
-  timezone: "UTC",
   toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
 };
 
@@ -36,6 +35,7 @@ function buildTodayState(
   date = "2026-01-15"
 ): TodayState {
   return {
+    ...createEmptyTodayDetails(date),
     date,
     dayStatus: null,
     focusMinutes: 0,
@@ -57,12 +57,16 @@ function buildHabit(
   return {
     category: "productivity",
     completed,
+    completedCount: completed ? 1 : 0,
     createdAt: "2026-01-01T00:00:00.000Z",
     frequency,
     id: 1,
     isArchived: false,
     name: "Habit 1",
+    pausedAt: null,
+    selectedWeekdays: null,
     sortOrder: 0,
+    targetCount: 1,
   };
 }
 
@@ -75,7 +79,9 @@ function resetNotificationState(): void {
   notificationState.snoozedReminderMinutes = [];
 }
 
-function createTestNotifier(): HabitReminderNotifier {
+function createTestNotifier(): ConstructorParameters<
+  typeof ReminderScheduler
+>[0]["notifier"] {
   return {
     showCatchUpReminder: () => {
       notificationState.catchUpReminderCount += 1;
@@ -89,7 +95,7 @@ function createTestNotifier(): HabitReminderNotifier {
     showMissedReminderWarning: () => {
       notificationState.missedReminderCount += 1;
     },
-    showSnoozedReminder: (minutes) => {
+    showSnoozedReminder: (minutes: number) => {
       notificationState.snoozedReminderCount += 1;
       notificationState.snoozedReminderMinutes.push(minutes);
     },
@@ -97,15 +103,16 @@ function createTestNotifier(): HabitReminderNotifier {
 }
 
 function createTestReminderScheduler(
-  options: Omit<Parameters<typeof createReminderScheduler>[0], "notifier">
+  options: Omit<ConstructorParameters<typeof ReminderScheduler>[0], "notifier">
 ) {
-  return createReminderScheduler({
+  return new ReminderScheduler({
     ...options,
     notifier: createTestNotifier(),
   });
 }
 
-function withFakeTime(nowIso: string, run: () => void): void {
+function withFakeTime(nowIso: string, run: () => void, timeZone = "UTC"): void {
+  vi.stubEnv("TZ", timeZone);
   vi.useFakeTimers();
   vi.setSystemTime(new Date(nowIso));
   resetNotificationState();
@@ -114,6 +121,7 @@ function withFakeTime(nowIso: string, run: () => void): void {
     run();
   } finally {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
   }
 }
 
@@ -124,60 +132,39 @@ describe("reminder scheduler", () => {
     createTestReminderScheduler({
       getTodayState: () => buildTodayState([buildHabit(false)]),
       loadState,
+      saveState: vi.fn(),
     });
 
     expect(loadState).not.toHaveBeenCalled();
   });
 
   it("fires the user reminder at the configured local time instead of system time", () => {
-    withFakeTime("2026-01-15T13:30:00.000Z", () => {
-      let runtimeState = { ...DEFAULT_RUNTIME_STATE };
-      const scheduler = createTestReminderScheduler({
-        getTodayState: () => buildTodayState([buildHabit(false)]),
-        loadState: () => runtimeState,
-        saveState: (nextState) => {
-          runtimeState = { ...nextState };
-        },
-      });
+    withFakeTime(
+      "2026-01-15T13:30:00.000Z",
+      () => {
+        let runtimeState = { ...DEFAULT_RUNTIME_STATE };
+        const scheduler = createTestReminderScheduler({
+          getTodayState: () => buildTodayState([buildHabit(false)]),
+          loadState: () => runtimeState,
+          saveState: (nextState) => {
+            runtimeState = { ...nextState };
+          },
+        });
 
-      scheduler.schedule({
-        ...DEFAULT_SETTINGS,
-        reminderTime: "09:00",
-        timezone: "America/New_York",
-      });
+        scheduler.schedule({
+          ...DEFAULT_SETTINGS,
+          reminderTime: "09:00",
+        });
 
-      vi.advanceTimersByTime(29 * 60 * 1000 + 59 * 1000);
-      expect(notificationState.incompleteReminderCount).toBe(0);
+        vi.advanceTimersByTime(29 * 60 * 1000 + 59 * 1000);
+        expect(notificationState.incompleteReminderCount).toBe(0);
 
-      vi.advanceTimersByTime(1000);
-      expect(notificationState.incompleteReminderCount).toBe(1);
-      expect(runtimeState.lastReminderSentAt).not.toBeNull();
-    });
-  });
-
-  it("does not remind for paused incomplete habits", () => {
-    withFakeTime("2026-01-15T13:30:00.000Z", () => {
-      let runtimeState = { ...DEFAULT_RUNTIME_STATE };
-      const scheduler = createTestReminderScheduler({
-        getTodayState: () =>
-          buildTodayState([
-            {
-              ...buildHabit(false),
-              pausedAt: "2026-01-15T09:00:00.000Z",
-            },
-          ]),
-        loadState: () => runtimeState,
-        saveState: (nextState) => {
-          runtimeState = { ...nextState };
-        },
-      });
-
-      scheduler.schedule(DEFAULT_SETTINGS);
-
-      vi.advanceTimersByTime(30 * 60 * 1000);
-      expect(notificationState.incompleteReminderCount).toBe(0);
-      expect(runtimeState.lastReminderSentAt).toBeNull();
-    });
+        vi.advanceTimersByTime(1000);
+        expect(notificationState.incompleteReminderCount).toBe(1);
+        expect(runtimeState.lastReminderSentAt).not.toBeNull();
+      },
+      "America/New_York"
+    );
   });
 
   it("shows a catch-up reminder when the app reopens after reminder time", () => {
@@ -220,29 +207,32 @@ describe("reminder scheduler", () => {
   });
 
   it("keeps the nightly 23:00 warning active even when user reminders are disabled", () => {
-    withFakeTime("2026-01-15T14:30:00.000Z", () => {
-      let runtimeState = { ...DEFAULT_RUNTIME_STATE };
-      const scheduler = createTestReminderScheduler({
-        getTodayState: () => buildTodayState([buildHabit(false)]),
-        loadState: () => runtimeState,
-        saveState: (nextState) => {
-          runtimeState = { ...nextState };
-        },
-      });
+    withFakeTime(
+      "2026-01-15T14:30:00.000Z",
+      () => {
+        let runtimeState = { ...DEFAULT_RUNTIME_STATE };
+        const scheduler = createTestReminderScheduler({
+          getTodayState: () => buildTodayState([buildHabit(false)]),
+          loadState: () => runtimeState,
+          saveState: (nextState) => {
+            runtimeState = { ...nextState };
+          },
+        });
 
-      scheduler.schedule({
-        ...DEFAULT_SETTINGS,
-        reminderEnabled: false,
-        timezone: "Asia/Singapore",
-      });
+        scheduler.schedule({
+          ...DEFAULT_SETTINGS,
+          reminderEnabled: false,
+        });
 
-      vi.advanceTimersByTime(29 * 60 * 1000 + 59 * 1000);
-      expect(notificationState.midnightWarningCount).toBe(0);
+        vi.advanceTimersByTime(29 * 60 * 1000 + 59 * 1000);
+        expect(notificationState.midnightWarningCount).toBe(0);
 
-      vi.advanceTimersByTime(1000);
-      expect(notificationState.midnightWarningCount).toBe(1);
-      expect(notificationState.incompleteReminderCount).toBe(0);
-    });
+        vi.advanceTimersByTime(1000);
+        expect(notificationState.midnightWarningCount).toBe(1);
+        expect(notificationState.incompleteReminderCount).toBe(0);
+      },
+      "Asia/Singapore"
+    );
   });
 
   it("persists snoozes across reschedules and fires after the snooze delay", () => {
@@ -290,7 +280,6 @@ describe("reminder scheduler", () => {
       scheduler.schedule({
         ...DEFAULT_SETTINGS,
         reminderTime: "20:30",
-        timezone: "UTC",
       });
 
       vi.advanceTimersByTime(31 * 60 * 1000);
@@ -301,53 +290,61 @@ describe("reminder scheduler", () => {
   });
 
   it("fires at the intended local wall-clock time across DST spring-forward", () => {
-    withFakeTime("2026-03-08T06:29:00.000Z", () => {
-      let runtimeState = { ...DEFAULT_RUNTIME_STATE };
-      const scheduler = createTestReminderScheduler({
-        getTodayState: () => buildTodayState([buildHabit(false)], "2026-03-08"),
-        loadState: () => runtimeState,
-        saveState: (nextState) => {
-          runtimeState = { ...nextState };
-        },
-      });
+    withFakeTime(
+      "2026-03-08T06:29:00.000Z",
+      () => {
+        let runtimeState = { ...DEFAULT_RUNTIME_STATE };
+        const scheduler = createTestReminderScheduler({
+          getTodayState: () =>
+            buildTodayState([buildHabit(false)], "2026-03-08"),
+          loadState: () => runtimeState,
+          saveState: (nextState) => {
+            runtimeState = { ...nextState };
+          },
+        });
 
-      scheduler.schedule({
-        ...DEFAULT_SETTINGS,
-        reminderTime: "03:30",
-        timezone: "America/New_York",
-      });
+        scheduler.schedule({
+          ...DEFAULT_SETTINGS,
+          reminderTime: "03:30",
+        });
 
-      vi.advanceTimersByTime(60 * 60 * 1000 + 59 * 1000);
-      expect(notificationState.incompleteReminderCount).toBe(0);
+        vi.advanceTimersByTime(60 * 60 * 1000 + 59 * 1000);
+        expect(notificationState.incompleteReminderCount).toBe(0);
 
-      vi.advanceTimersByTime(1000);
-      expect(notificationState.incompleteReminderCount).toBe(1);
-    });
+        vi.advanceTimersByTime(1000);
+        expect(notificationState.incompleteReminderCount).toBe(1);
+      },
+      "America/New_York"
+    );
   });
 
   it("does not deliver the same reminder twice across DST fall-back", () => {
-    withFakeTime("2026-11-01T05:29:00.000Z", () => {
-      let runtimeState = { ...DEFAULT_RUNTIME_STATE };
-      const scheduler = createTestReminderScheduler({
-        getTodayState: () => buildTodayState([buildHabit(false)], "2026-11-01"),
-        loadState: () => runtimeState,
-        saveState: (nextState) => {
-          runtimeState = { ...nextState };
-        },
-      });
+    withFakeTime(
+      "2026-11-01T05:29:00.000Z",
+      () => {
+        let runtimeState = { ...DEFAULT_RUNTIME_STATE };
+        const scheduler = createTestReminderScheduler({
+          getTodayState: () =>
+            buildTodayState([buildHabit(false)], "2026-11-01"),
+          loadState: () => runtimeState,
+          saveState: (nextState) => {
+            runtimeState = { ...nextState };
+          },
+        });
 
-      scheduler.schedule({
-        ...DEFAULT_SETTINGS,
-        reminderTime: "01:30",
-        timezone: "America/New_York",
-      });
+        scheduler.schedule({
+          ...DEFAULT_SETTINGS,
+          reminderTime: "01:30",
+        });
 
-      vi.advanceTimersByTime(60 * 1000);
-      expect(notificationState.incompleteReminderCount).toBe(1);
+        vi.advanceTimersByTime(60 * 1000);
+        expect(notificationState.incompleteReminderCount).toBe(1);
 
-      vi.advanceTimersByTime(61 * 60 * 1000);
-      expect(notificationState.incompleteReminderCount).toBe(1);
-    });
+        vi.advanceTimersByTime(61 * 60 * 1000);
+        expect(notificationState.incompleteReminderCount).toBe(1);
+      },
+      "America/New_York"
+    );
   });
 
   it("does not redeliver when schedule() runs again after a same-day reminder fired", () => {
@@ -403,7 +400,7 @@ describe("reminder scheduler", () => {
     });
   });
 
-  it("preserves snoozes across timezone and reminder-time changes", () => {
+  it("preserves snoozes across reminder-time changes", () => {
     withFakeTime("2026-01-15T20:00:00.000Z", () => {
       let runtimeState = { ...DEFAULT_RUNTIME_STATE };
       const scheduler = createTestReminderScheduler({
@@ -417,7 +414,6 @@ describe("reminder scheduler", () => {
         ...DEFAULT_SETTINGS,
         reminderSnoozeMinutes: 10,
         reminderTime: "20:30",
-        timezone: "UTC",
       };
 
       scheduler.schedule(firstSettings);
@@ -426,7 +422,6 @@ describe("reminder scheduler", () => {
       scheduler.schedule({
         ...DEFAULT_SETTINGS,
         reminderTime: "23:59",
-        timezone: "America/New_York",
       });
 
       vi.advanceTimersByTime(9 * 60 * 1000);

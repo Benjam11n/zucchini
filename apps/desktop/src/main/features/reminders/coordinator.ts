@@ -1,96 +1,54 @@
-import { createReminderScheduler } from "@/main/features/reminders/reminder-scheduler";
-import { createRuntimeStateStore } from "@/main/features/reminders/scheduler-utils";
-import { createWindDownReminderScheduler } from "@/main/features/reminders/wind-down-scheduler";
-import { systemClock } from "@/shared/domain/clock";
-import type { ReminderRuntimeState } from "@/shared/domain/reminder-runtime-state";
-import { DEFAULT_REMINDER_RUNTIME_STATE } from "@/shared/domain/reminder-runtime-state";
+import * as notifications from "@/main/features/reminders/notifications";
+import { ReminderScheduler } from "@/main/features/reminders/reminder-scheduler";
+import { WindDownReminderScheduler } from "@/main/features/reminders/wind-down-scheduler";
+import type { SqliteAppRepository } from "@/main/infra/persistence/sqlite-app-repository";
 import type { AppSettings } from "@/shared/domain/settings";
-import type { WindDownRuntimeState } from "@/shared/domain/wind-down-runtime-state";
-import { DEFAULT_WIND_DOWN_RUNTIME_STATE } from "@/shared/domain/wind-down-runtime-state";
+import type { TodayState } from "@/shared/read-models/today-state";
 
-import type {
-  HabitReminderNotifier,
-  ReminderClockPort,
-  ReminderRuntimeStateStore,
-  ReminderStateRepositoryPort,
-  ReminderTimerPort,
-  TodayStateReader,
-  WindDownReminderNotifier,
-} from "./ports";
-import { realReminderTimers } from "./ports";
-
-interface ReminderCoordinatorOptions {
-  clock?: ReminderClockPort;
-  habitNotifier?: HabitReminderNotifier;
-  habitState?: ReminderRuntimeStateStore<ReminderRuntimeState>;
-  onOpenWindDown: () => void;
-  repository: ReminderStateRepositoryPort;
-  timers?: ReminderTimerPort;
-  today: TodayStateReader;
-  windDownNotifier?: WindDownReminderNotifier;
-  windDownState?: ReminderRuntimeStateStore<WindDownRuntimeState>;
-}
-
-export interface ReminderCoordinator {
-  cancel(): void;
-  schedule(settings: AppSettings): void;
-  snooze(settings: AppSettings): boolean;
-}
+export type ReminderCoordinator = ReturnType<typeof createReminderCoordinator>;
 
 export function createReminderCoordinator({
-  clock = systemClock,
-  habitNotifier,
-  habitState,
+  getTodayState,
+  notifier = notifications,
   onOpenWindDown,
   repository,
-  timers = realReminderTimers,
-  today,
-  windDownNotifier,
-  windDownState,
-}: ReminderCoordinatorOptions): ReminderCoordinator {
-  const reminders = createReminderScheduler({
-    clock,
-    getTodayState: today.getTodayState,
-    ...(habitNotifier ? { notifier: habitNotifier } : {}),
-    stateStore:
-      habitState ??
-      createRuntimeStateStore({
-        defaultState: { ...DEFAULT_REMINDER_RUNTIME_STATE },
-        loadState: () => repository.getReminderRuntimeState(),
-        saveState: (state) => {
-          repository.saveReminderRuntimeState(state);
-        },
-      }),
-    timers,
+}: {
+  getTodayState: () => TodayState;
+  notifier?: Pick<
+    typeof notifications,
+    | "showCatchUpReminder"
+    | "showIncompleteReminder"
+    | "showMidnightWarning"
+    | "showMissedReminderWarning"
+    | "showSnoozedReminder"
+    | "showWindDownReminder"
+  >;
+  onOpenWindDown: () => void;
+  repository: SqliteAppRepository;
+}) {
+  const habitReminders = new ReminderScheduler({
+    getTodayState,
+    loadState: () => repository.reminderRuntimeState.getState(),
+    notifier,
+    saveState: (state) => repository.reminderRuntimeState.saveState(state),
   });
-  const windDownReminders = createWindDownReminderScheduler({
-    clock,
-    getTodayState: today.getTodayState,
-    ...(windDownNotifier ? { notifier: windDownNotifier } : {}),
+  const windDownReminders = new WindDownReminderScheduler({
+    getTodayState,
+    loadState: () => repository.windDownRuntimeState.getState(),
+    notifier,
     onOpenWindDown,
-    stateStore:
-      windDownState ??
-      createRuntimeStateStore({
-        defaultState: { ...DEFAULT_WIND_DOWN_RUNTIME_STATE },
-        loadState: () => repository.getWindDownRuntimeState(),
-        saveState: (state) => {
-          repository.saveWindDownRuntimeState(state);
-        },
-      }),
-    timers,
+    saveState: (state) => repository.windDownRuntimeState.saveState(state),
   });
 
   return {
-    cancel() {
-      reminders.cancel();
+    cancel(): void {
+      habitReminders.cancel();
       windDownReminders.cancel();
     },
-    schedule(settings) {
-      reminders.schedule(settings);
+    schedule(settings: AppSettings): void {
+      habitReminders.schedule(settings);
       windDownReminders.schedule(settings);
     },
-    snooze(settings) {
-      return reminders.snooze(settings);
-    },
+    snooze: (settings: AppSettings) => habitReminders.snooze(settings),
   };
 }

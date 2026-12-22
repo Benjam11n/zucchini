@@ -1,69 +1,108 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Clock3, PauseCircle } from "lucide-react";
 import { useId, useState } from "react";
 
-import {
-  formatSessionRangeLabel,
-  formatSessionWindow,
-  getRunCounts,
-} from "@/renderer/features/focus/lib/focus-run-card-view";
-import type { FocusHistorySessionView } from "@/renderer/features/focus/lib/focus-session-groups";
+import { FocusRunTimeline } from "@/renderer/features/focus/components/focus-run-timeline/focus-run-timeline";
+import type { FocusRun } from "@/renderer/features/focus/lib/focus-session-groups";
+import { Badge } from "@/renderer/shared/components/ui/badge";
 import { Button } from "@/renderer/shared/components/ui/button";
 import { cn } from "@/renderer/shared/lib/class-names";
+import { formatIsoDateTime, formatIsoTime } from "@/shared/domain/date-format";
+import { toFocusMinutes } from "@/shared/domain/focus-session";
+import type { FocusSession } from "@/shared/domain/focus-session";
 
-import { FocusRunBadges } from "../focus-run-badges/focus-run-badges";
-import { FocusRunDetails } from "../focus-run-details/focus-run-details";
-import { FocusRunSummary } from "../focus-run-summary/focus-run-summary";
-import { FocusRunTimeline } from "../focus-run-timeline/focus-run-timeline";
+const formatRange = (startedAt: string, completedAt: string) =>
+  `${formatIsoTime(startedAt)} - ${formatIsoTime(completedAt)}`;
 
-interface FocusRunCardProps {
-  session: FocusHistorySessionView;
+const formatCount = (count: number, noun: string) =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+function FocusEntryRow({
+  entry,
+  previousEntry,
+}: {
+  entry: FocusSession;
+  previousEntry: FocusSession | undefined;
+}) {
+  const gapMinutes = previousEntry
+    ? Math.round(
+        (Date.parse(entry.startedAt) - Date.parse(previousEntry.completedAt)) /
+          60_000
+      )
+    : 0;
+
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-md border border-border/50 bg-background/70 px-3 py-2">
+      <span className="flex items-center gap-2 text-sm">
+        <Clock3 className="size-4 text-primary/80" />
+        {formatRange(entry.startedAt, entry.completedAt)}
+      </span>
+      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span>
+          {entry.entryKind === "partial" ? "Partial · " : ""}
+          {toFocusMinutes(entry.durationSeconds)} min
+        </span>
+        {gapMinutes > 0 ? (
+          <span className="inline-flex items-center gap-1">
+            <PauseCircle className="size-3.5" />
+            {gapMinutes}m gap
+          </span>
+        ) : null}
+      </span>
+    </li>
+  );
 }
 
-export function FocusRunCard({ session }: FocusRunCardProps) {
+export function FocusRunCard({ run }: { run: FocusRun }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const detailsId = useId();
-  const { breakCount, pauseCount } = getRunCounts(session);
-  const [firstEntry] = session.entries;
-  const lastEntry = session.entries.at(-1);
+  const [firstEntry] = run.entries;
+  const lastEntry = run.entries.at(-1);
 
   if (!firstEntry || !lastEntry) {
     return null;
   }
 
   return (
-    <div
-      className="space-y-4 rounded-md border border-border/60 bg-muted/20 p-4"
-      data-session-date={session.date}
-      data-testid="focus-session-card"
-    >
+    <article className="space-y-4 rounded-md border border-border/60 bg-muted/20 p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <p className="text-sm font-semibold text-foreground">
-            {formatSessionRangeLabel(session.startedAt, session.completedAt)}
+          <p className="text-sm font-semibold">
+            {formatIsoDateTime(lastEntry.completedAt, "shortDate")},{" "}
+            {formatRange(firstEntry.startedAt, lastEntry.completedAt)}
           </p>
           <p className="text-xs text-muted-foreground">
-            {formatSessionWindow(session.sessionSpanMinutes)}
+            {run.spanMinutes} min session window
           </p>
         </div>
-        <FocusRunBadges session={session} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">
+            {formatCount(toFocusMinutes(run.focusSeconds), "focused minute")}
+          </Badge>
+          {run.hasPartialEntry ? (
+            <Badge className="border-amber-500/40" variant="outline">
+              Interrupted
+            </Badge>
+          ) : null}
+          {run.pauseCount > 0 ? <Badge variant="outline">Paused</Badge> : null}
+        </div>
       </div>
 
-      <FocusRunTimeline session={session} />
+      <FocusRunTimeline run={run} />
 
-      <div className="flex items-center justify-between gap-3 rounded-md border border-border/50 bg-background/60 px-3 py-2">
-        <FocusRunSummary
-          breakCount={breakCount}
-          firstEntry={firstEntry}
-          lastEntry={lastEntry}
-          pauseCount={pauseCount}
-          session={session}
-        />
-
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          {[
+            formatCount(run.completedCount, "completed loop"),
+            run.breakCount > 0 && formatCount(run.breakCount, "break"),
+            run.pauseCount > 0 && formatCount(run.pauseCount, "pause"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
         <Button
           aria-controls={detailsId}
           aria-expanded={isExpanded}
-          className="shrink-0"
-          onClick={() => setIsExpanded((value) => !value)}
+          onClick={() => setIsExpanded(!isExpanded)}
           size="sm"
           type="button"
           variant="outline"
@@ -79,8 +118,16 @@ export function FocusRunCard({ session }: FocusRunCardProps) {
       </div>
 
       {isExpanded ? (
-        <FocusRunDetails detailsId={detailsId} session={session} />
+        <ul className="grid gap-2" id={detailsId}>
+          {run.entries.map((entry, index) => (
+            <FocusEntryRow
+              entry={entry}
+              key={entry.id}
+              previousEntry={run.entries[index - 1]}
+            />
+          ))}
+        </ul>
       ) : null}
-    </div>
+    </article>
   );
 }

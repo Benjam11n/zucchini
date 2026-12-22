@@ -14,7 +14,7 @@ function createSettings(
   overrides: Partial<ReturnType<typeof createDefaultAppSettings>> = {}
 ) {
   return {
-    ...createDefaultAppSettings("Asia/Singapore"),
+    ...createDefaultAppSettings(),
     ...overrides,
   };
 }
@@ -45,14 +45,9 @@ function createService(
     clock: {
       now: () => options.now ?? new Date("2026-03-30T14:15:16.789Z"),
     },
-    log: {
-      error: vi.fn(),
-      info: vi.fn(),
-      warn,
-    },
+    log: { warn },
     repository: {
-      exportBackup,
-      getDatabasePath: () => databasePath,
+      client: { exportBackup, getDatabasePath: () => databasePath },
       settings: {
         updateAutoBackupLastRunAt,
       },
@@ -76,9 +71,7 @@ describe("createAutoBackupService", () => {
   it("does nothing when auto backups are off", async () => {
     const mocks = createService();
 
-    await expect(
-      mocks.service.runIfDue(createSettings({ autoBackupCadence: "off" }))
-    ).resolves.toBeNull();
+    await mocks.service.runIfDue(createSettings({ autoBackupCadence: "off" }));
 
     expect(mocks.exportBackup).not.toHaveBeenCalled();
   });
@@ -86,14 +79,15 @@ describe("createAutoBackupService", () => {
   it("creates an immediate backup when no previous run exists", async () => {
     const mocks = createService();
 
-    const result = await mocks.service.runIfDue(
+    await mocks.service.runIfDue(
       createSettings({ autoBackupCadence: "daily" })
     );
 
-    expect(result).toBe(
-      path.join(mocks.dataDir, "Backups", "zucchini-auto-20260330-141516.db")
-    );
-    expect(fs.existsSync(result as string)).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(mocks.dataDir, "Backups", "zucchini-auto-20260330-141516.db")
+      )
+    ).toBe(true);
     expect(mocks.updateAutoBackupLastRunAt).toHaveBeenCalledWith(
       "2026-03-30T14:15:16.789Z"
     );
@@ -102,22 +96,18 @@ describe("createAutoBackupService", () => {
   it("skips daily and weekly backups when they are not due", async () => {
     const mocks = createService();
 
-    await expect(
-      mocks.service.runIfDue(
-        createSettings({
-          autoBackupCadence: "daily",
-          autoBackupLastRunAt: "2026-03-30T01:00:00.000Z",
-        })
-      )
-    ).resolves.toBeNull();
-    await expect(
-      mocks.service.runIfDue(
-        createSettings({
-          autoBackupCadence: "weekly",
-          autoBackupLastRunAt: "2026-03-25T01:00:00.000Z",
-        })
-      )
-    ).resolves.toBeNull();
+    await mocks.service.runIfDue(
+      createSettings({
+        autoBackupCadence: "daily",
+        autoBackupLastRunAt: "2026-03-30T01:00:00.000Z",
+      })
+    );
+    await mocks.service.runIfDue(
+      createSettings({
+        autoBackupCadence: "weekly",
+        autoBackupLastRunAt: "2026-03-25T01:00:00.000Z",
+      })
+    );
 
     expect(mocks.exportBackup).not.toHaveBeenCalled();
   });
@@ -154,8 +144,6 @@ describe("createAutoBackupService", () => {
         `zucchini-auto-2026032${index}-010000.db`
       );
       fs.writeFileSync(filePath, "old");
-      const modifiedAt = new Date(`2026-03-2${index}T01:00:00.000Z`);
-      fs.utimesSync(filePath, modifiedAt, modifiedAt);
     }
     fs.writeFileSync(path.join(backupDir, "manual-note.txt"), "keep");
 
@@ -174,15 +162,15 @@ describe("createAutoBackupService", () => {
       exportBackup: () => Promise.reject(new Error("copy failed")),
     });
 
-    await expect(
-      mocks.service.runIfDue(createSettings({ autoBackupCadence: "daily" }))
-    ).resolves.toBeNull();
+    await mocks.service.runIfDue(
+      createSettings({ autoBackupCadence: "daily" })
+    );
 
     expect(mocks.updateAutoBackupLastRunAt).not.toHaveBeenCalled();
     expect(mocks.warn).toHaveBeenCalled();
   });
 
-  it("reuses an in-flight backup for overlapping requests", async () => {
+  it("runs one backup for overlapping requests", async () => {
     const mocks = createService({
       exportBackup: async (destinationPath) => {
         await delay(20);
@@ -191,12 +179,9 @@ describe("createAutoBackupService", () => {
     });
     const settings = createSettings({ autoBackupCadence: "daily" });
 
-    const firstRun = mocks.service.runIfDue(settings);
-    const secondRun = mocks.service.runIfDue(settings);
-
-    await expect(Promise.all([firstRun, secondRun])).resolves.toStrictEqual([
-      path.join(mocks.dataDir, "Backups", "zucchini-auto-20260330-141516.db"),
-      path.join(mocks.dataDir, "Backups", "zucchini-auto-20260330-141516.db"),
+    await Promise.all([
+      mocks.service.runIfDue(settings),
+      mocks.service.runIfDue(settings),
     ]);
     expect(mocks.exportBackup).toHaveBeenCalledOnce();
   });

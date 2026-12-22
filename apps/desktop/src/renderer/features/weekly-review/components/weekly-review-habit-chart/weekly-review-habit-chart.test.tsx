@@ -20,10 +20,12 @@ function createHeatmapRow(
     ),
     completedOpportunities: 3,
     completionRate: 43,
+    frequency: "daily",
     habitId: 1,
     missedOpportunities: 4,
     name: "Plan top three tasks",
     opportunities: 7,
+    sortOrder: 0,
     ...overrides,
   };
 }

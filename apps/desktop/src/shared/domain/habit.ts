@@ -1,10 +1,3 @@
-/**
- * Core habit domain types and helpers.
- *
- * This file defines what a habit looks like in Zucchini and includes small,
- * pure utilities for normalizing categories/frequencies and calculating ring
- * progress.
- */
 import {
   getSystemTimeZone,
   parseDateKey,
@@ -14,18 +7,9 @@ import {
 // Category slots are fixed product-defined identities. Users can customize
 // the display label, color, and icon for each slot.
 export const HABIT_CATEGORY_SLOTS = [
-  {
-    defaultLabel: "Nutrition",
-    value: "nutrition",
-  },
-  {
-    defaultLabel: "Productivity",
-    value: "productivity",
-  },
-  {
-    defaultLabel: "Fitness",
-    value: "fitness",
-  },
+  { value: "nutrition" },
+  { value: "productivity" },
+  { value: "fitness" },
 ] as const;
 
 export type HabitCategory = (typeof HABIT_CATEGORY_SLOTS)[number]["value"];
@@ -90,18 +74,15 @@ export type HabitWeekday = (typeof HABIT_WEEKDAY_DEFINITIONS)[number]["value"];
 
 export const DEFAULT_HABIT_CATEGORY: HabitCategory = "productivity";
 export const DEFAULT_HABIT_FREQUENCY: HabitFrequency = "daily";
-const ALL_HABIT_WEEKDAYS = HABIT_WEEKDAY_DEFINITIONS.map(
-  (definition) => definition.value
-) as HabitWeekday[];
 
 export interface Habit {
   category: HabitCategory;
   id: number;
   name: string;
   frequency: HabitFrequency;
-  pausedAt?: string | null;
-  targetCount?: number;
-  selectedWeekdays?: HabitWeekday[] | null;
+  pausedAt: string | null;
+  targetCount: number;
+  selectedWeekdays: HabitWeekday[] | null;
   sortOrder: number;
   isArchived: boolean;
   createdAt: string;
@@ -115,7 +96,7 @@ export interface HabitPausePeriod {
 
 export type HabitWithStatus = Habit & {
   completed: boolean;
-  completedCount?: number;
+  completedCount: number;
 };
 
 export interface HabitCategoryProgress {
@@ -135,12 +116,6 @@ function isHabitFrequency(value: string): value is HabitFrequency {
   );
 }
 
-function isHabitWeekday(value: number): value is HabitWeekday {
-  return HABIT_WEEKDAY_DEFINITIONS.some(
-    (definition) => definition.value === value
-  );
-}
-
 export function normalizeHabitCategory(value: string): HabitCategory {
   return isHabitCategory(value) ? value : DEFAULT_HABIT_CATEGORY;
 }
@@ -149,53 +124,29 @@ export function normalizeHabitFrequency(value: string): HabitFrequency {
   return isHabitFrequency(value) ? value : DEFAULT_HABIT_FREQUENCY;
 }
 
+export const MAX_HABIT_NAME_LENGTH = 120;
+
+export const MAX_TARGET_COUNT = { daily: 1, monthly: 31, weekly: 7 };
+
 export function normalizeHabitTargetCount(
   frequency: HabitFrequency,
   targetCount: number | null | undefined
 ): number {
-  if (frequency === "daily") {
-    return 1;
-  }
-
-  const numericTargetCount =
-    typeof targetCount === "number" && Number.isFinite(targetCount)
-      ? targetCount
-      : 1;
-  const roundedTargetCount = Math.round(numericTargetCount);
-  const upperBound = frequency === "weekly" ? 7 : 31;
-
-  return Math.min(Math.max(roundedTargetCount, 1), upperBound);
+  return Math.min(Math.max(targetCount ?? 1, 1), MAX_TARGET_COUNT[frequency]);
 }
 
 export function normalizeHabitWeekdays(
   weekdays: readonly number[] | null | undefined
 ): HabitWeekday[] | null {
-  if (!weekdays || weekdays.length === 0) {
-    return null;
-  }
+  const selected = HABIT_WEEKDAY_DEFINITIONS.map(({ value }) => value).filter(
+    (value) => weekdays?.includes(value)
+  );
 
-  const normalizedWeekdays = [...new Set(weekdays)]
-    .filter((weekday): weekday is HabitWeekday => isHabitWeekday(weekday))
-    .toSorted((left, right) => left - right);
-
-  if (
-    normalizedWeekdays.length === 0 ||
-    normalizedWeekdays.length === ALL_HABIT_WEEKDAYS.length
-  ) {
-    return null;
-  }
-
-  return normalizedWeekdays;
-}
-
-function getEffectiveHabitWeekdays(
-  habit: Pick<Habit, "frequency" | "selectedWeekdays">
-): HabitWeekday[] {
-  if (habit.frequency !== "daily") {
-    return ALL_HABIT_WEEKDAYS;
-  }
-
-  return habit.selectedWeekdays ?? ALL_HABIT_WEEKDAYS;
+  // "Every day" and "no day" both mean the habit has no weekday limit.
+  return selected.length === 0 ||
+    selected.length === HABIT_WEEKDAY_DEFINITIONS.length
+    ? null
+    : selected;
 }
 
 export function isDailyHabit(habit: Pick<Habit, "frequency">): boolean {
@@ -203,88 +154,35 @@ export function isDailyHabit(habit: Pick<Habit, "frequency">): boolean {
 }
 
 export function isHabitPaused(habit: Pick<Habit, "pausedAt">): boolean {
-  return habit.pausedAt !== null && habit.pausedAt !== undefined;
+  return habit.pausedAt !== null;
 }
 
-function getHabitPauseDateKey(
-  pause: Pick<HabitPausePeriod, "pausedAt"> | Pick<Habit, "pausedAt">,
-  timezone = getSystemTimeZone()
-): string | null {
-  const { pausedAt } = pause;
-  if (pausedAt === null || pausedAt === undefined) {
-    return null;
-  }
-
-  const pausedDate = new Date(pausedAt);
-  if (Number.isNaN(pausedDate.getTime())) {
-    return null;
-  }
-
-  return toDateKeyInTimeZone(pausedDate, timezone);
+function toLocalDateKey(isoTimestamp: string): string {
+  return toDateKeyInTimeZone(new Date(isoTimestamp), getSystemTimeZone());
 }
 
-function isDateWithinHabitPausePeriod(
-  period: Pick<HabitPausePeriod, "pausedAt" | "resumedAt">,
-  dateKey: string,
-  timezone?: string
-): boolean {
-  const pauseDateKey = getHabitPauseDateKey(period, timezone);
-  if (pauseDateKey === null || dateKey < pauseDateKey) {
-    return false;
-  }
-
-  if (period.resumedAt === null) {
-    return true;
-  }
-
-  const resumedDateKey = getHabitPauseDateKey(
-    { pausedAt: period.resumedAt },
-    timezone
-  );
-
-  return resumedDateKey === null || dateKey < resumedDateKey;
-}
-
-function isHabitScheduledForWeekday(
-  habit: Pick<Habit, "frequency" | "selectedWeekdays">,
-  weekday: number
-): boolean {
-  return getEffectiveHabitWeekdays(habit).includes(weekday as HabitWeekday);
-}
-
-function isHabitScheduledForDate(
-  habit: Pick<Habit, "frequency" | "selectedWeekdays">,
-  dateKey: string
-): boolean {
-  if (habit.frequency !== "daily") {
-    return true;
-  }
-
-  return isHabitScheduledForWeekday(habit, parseDateKey(dateKey).getDay());
-}
-
+/** Pauses start on the paused day and end on the resumed day. */
 export function isHabitActiveOnDate(
-  habit: Pick<Habit, "frequency" | "pausedAt" | "selectedWeekdays">,
+  habit: Pick<Habit, "frequency" | "selectedWeekdays">,
   dateKey: string,
-  timezone?: string,
-  pausePeriods: readonly Pick<HabitPausePeriod, "pausedAt" | "resumedAt">[] = []
+  pausePeriods: readonly Pick<HabitPausePeriod, "pausedAt" | "resumedAt">[]
 ): boolean {
-  if (
-    pausePeriods.some((period) =>
-      isDateWithinHabitPausePeriod(period, dateKey, timezone)
-    )
-  ) {
+  const isPaused = pausePeriods.some(
+    ({ pausedAt, resumedAt }) =>
+      dateKey >= toLocalDateKey(pausedAt) &&
+      (resumedAt === null || dateKey < toLocalDateKey(resumedAt))
+  );
+  if (isPaused) {
     return false;
   }
 
-  if (isHabitPaused(habit)) {
-    const pauseDateKey = getHabitPauseDateKey(habit, timezone);
-    if (pauseDateKey === null || dateKey >= pauseDateKey) {
-      return false;
-    }
-  }
-
-  return isHabitScheduledForDate(habit, dateKey);
+  return (
+    habit.frequency !== "daily" ||
+    habit.selectedWeekdays === null ||
+    habit.selectedWeekdays.some(
+      (weekday) => weekday === parseDateKey(dateKey).getDay()
+    )
+  );
 }
 
 export function getHabitCategoryProgress(

@@ -1,7 +1,3 @@
-export function toIsoTimestamp(date: Date): string {
-  return date.toISOString();
-}
-
 export function addMsIso(date: Date, amountMs: number): string {
   return new Date(date.getTime() + amountMs).toISOString();
 }

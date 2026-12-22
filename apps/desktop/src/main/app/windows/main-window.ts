@@ -1,87 +1,30 @@
-/**
- * Main application window creation.
- *
- * Creates the primary BrowserWindow with title bar configuration,
- * minimum dimensions, and close-to-tray behavior. The window loads
- * the renderer's `index.html` (or the Vite dev server in development).
- */
-import path from "node:path";
+import type { BrowserWindow } from "electron";
 
-import { BrowserWindow, app } from "electron";
+import { getWindowBackgroundColor } from "@/main/app/window-theme";
 
-import { getProductionAppUrl, loadWindowContent } from "./window-content";
-import { configureWindowSecurity } from "./window-security";
+import { createAppWindow } from "./app-window";
+import type { AppWindowLifecycle } from "./app-window";
 
-const MAIN_WINDOW_DEFAULT_WIDTH = 1080;
-const MAIN_WINDOW_MIN_WIDTH = 720;
-const MAIN_WINDOW_DEFAULT_HEIGHT = 820;
-const MAIN_WINDOW_MIN_HEIGHT = MAIN_WINDOW_DEFAULT_HEIGHT - 60;
-
-interface CreateMainWindowOptions {
-  backgroundColor: string;
-  iconPath?: string;
-  getIsQuitting: () => boolean;
-  onClosed: () => void;
-  shouldHideToTray: (input: { isQuitting: boolean }) => boolean;
-}
-
-export function createMainWindow({
-  backgroundColor,
-  getIsQuitting,
-  iconPath,
-  onClosed,
-  shouldHideToTray,
-}: CreateMainWindowOptions): BrowserWindow {
-  const preloadPath = path.join(__dirname, "preload.js");
+export function createMainWindow(lifecycle: AppWindowLifecycle): BrowserWindow {
+  // Dev restarts should not steal focus from the editor.
   const shouldShowInactive =
     process.env["ZUCCHINI_ELECTRON_RESTART"] === "true" &&
     process.platform === "darwin";
-  const windowOptions = {
-    backgroundColor,
-    height: MAIN_WINDOW_DEFAULT_HEIGHT,
-    minHeight: MAIN_WINDOW_MIN_HEIGHT,
-    minWidth: MAIN_WINDOW_MIN_WIDTH,
-    show: !shouldShowInactive,
-    title: "Zucchini",
-    webPreferences: {
-      contextIsolation: true,
-      navigateOnDragDrop: false,
-      nodeIntegration: false,
-      preload: preloadPath,
-      sandbox: true,
-      webSecurity: true,
+  const window = createAppWindow(
+    {
+      backgroundColor: getWindowBackgroundColor(),
+      height: 820,
+      minHeight: 760,
+      minWidth: 720,
+      show: !shouldShowInactive,
+      title: "Zucchini",
+      width: 1080,
     },
-    width: MAIN_WINDOW_DEFAULT_WIDTH,
-    ...(process.platform !== "darwin" && iconPath ? { icon: iconPath } : {}),
-  } satisfies Electron.BrowserWindowConstructorOptions;
-  const window = new BrowserWindow(windowOptions);
-  configureWindowSecurity(window, {
-    appIsPackaged: app.isPackaged,
-    productionAppUrl: getProductionAppUrl(),
-  });
-
-  window.on("close", (event) => {
-    const isQuitting = getIsQuitting();
-    if (!shouldHideToTray({ isQuitting })) {
-      return;
-    }
-
-    event.preventDefault();
-    window.hide();
-  });
-  window.on("closed", onClosed);
+    lifecycle
+  );
 
   if (shouldShowInactive) {
-    window.once("ready-to-show", () => {
-      window.showInactive();
-    });
+    window.once("ready-to-show", () => window.showInactive());
   }
-
-  loadWindowContent({
-    appIsPackaged: app.isPackaged,
-    errorMessage: "Failed to load the main window.",
-    window,
-  });
-
   return window;
 }

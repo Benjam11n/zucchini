@@ -4,9 +4,9 @@ import {
 } from "@/main/app/updater";
 import { APP_UPDATER_CHANNELS } from "@/shared/contracts/app-updater";
 import type { AppUpdateState } from "@/shared/contracts/app-updater";
+import type { AppIpcResponse } from "@/shared/contracts/ipc/app-errors";
 
 interface AppUpdaterEventMap {
-  "checking-for-update": [];
   "download-progress": [{ percent: number }];
   error: [Error];
   "update-available": [{ version: string }];
@@ -19,11 +19,6 @@ class FakeAutoUpdater {
   autoInstallOnAppQuit = true;
   allowPrerelease = false;
   forceDevUpdateConfig = false;
-  logger: {
-    error: (...args: unknown[]) => void;
-    info: (...args: unknown[]) => void;
-    warn: (...args: unknown[]) => void;
-  } | null = null;
   downloadUpdate = vi.fn(async () => {});
   checkForUpdates = vi.fn(async () => {});
   quitAndInstall = vi.fn();
@@ -57,56 +52,45 @@ class FakeAutoUpdater {
 }
 
 describe("registerAppUpdater()", () => {
-  function createController({
+  function createHarness({
     currentVersion = "0.1.0",
-    supportsAutoUpdates = true,
+    supportMode = "production",
   }: {
     currentVersion?: string;
-    supportsAutoUpdates?: boolean;
+    supportMode?: ReturnType<typeof resolveAppUpdateSupportMode>;
   } = {}) {
     const updater = new FakeAutoUpdater();
-    const handlers = new Map<
-      string,
-      () => AppUpdateState | undefined | Promise<AppUpdateState | undefined>
-    >();
+    const handlers = new Map<string, () => Promise<AppIpcResponse<unknown>>>();
     const broadcastState = vi.fn<(state: AppUpdateState) => void>();
     const markQuitting = vi.fn();
-    const scheduleInterval = vi.fn();
-    const scheduleTimeout = vi.fn();
-    const log = {
-      error: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-    };
 
-    const controller = registerAppUpdater({
+    registerAppUpdater({
       broadcastState,
       currentVersion,
-      handleIpc: (channel, handler) => {
-        handlers.set(channel, handler);
+      ipcMain: {
+        handle: (channel, handler) => {
+          handlers.set(channel, handler as never);
+        },
       },
-      log,
+      log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
       markQuitting,
-      scheduleInterval,
-      scheduleTimeout,
-      supportMode: supportsAutoUpdates ? "production" : "disabled",
-      updater,
+      supportMode,
+      updater: updater as never,
     });
 
-    return {
-      broadcastState,
-      controller,
-      handlers,
-      log,
-      markQuitting,
-      scheduleInterval,
-      scheduleTimeout,
-      updater,
-    };
+    return { broadcastState, handlers, markQuitting, updater };
   }
 
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("registers manual download and install handlers", async () => {
-    const { handlers, markQuitting, updater } = createController();
+    const { handlers, markQuitting, updater } = createHarness();
 
     updater.emit("update-available", {
       version: "0.2.0",
@@ -130,8 +114,8 @@ describe("registerAppUpdater()", () => {
     expect(updater.quitAndInstall).toHaveBeenCalledWith(false, true);
   });
 
-  it("keeps the restart state when install invocation fails", () => {
-    const { broadcastState, handlers, updater } = createController();
+  it("keeps the restart state when install invocation fails", async () => {
+    const { broadcastState, handlers, updater } = createHarness();
 
     updater.emit("update-downloaded", {
       version: "0.2.0",
@@ -140,9 +124,9 @@ describe("registerAppUpdater()", () => {
       throw new Error("install failed");
     });
 
-    expect(() => {
-      handlers.get(APP_UPDATER_CHANNELS.installUpdate)?.();
-    }).toThrow("install failed");
+    await expect(
+      handlers.get(APP_UPDATER_CHANNELS.installUpdate)?.()
+    ).resolves.toMatchObject({ error: { code: "UPDATE_ERROR" }, ok: false });
 
     expect(broadcastState).toHaveBeenLastCalledWith({
       availableVersion: "0.2.0",
@@ -154,7 +138,7 @@ describe("registerAppUpdater()", () => {
   });
 
   it("registers a manual check handler when updates are supported", async () => {
-    const { handlers, updater } = createController();
+    const { handlers, updater } = createHarness();
 
     await handlers.get(APP_UPDATER_CHANNELS.checkForUpdates)?.();
 
@@ -162,11 +146,10 @@ describe("registerAppUpdater()", () => {
   });
 
   it("transitions manual checks to available when a release is found", async () => {
-    const { broadcastState, handlers, updater } = createController();
+    const { broadcastState, handlers, updater } = createHarness();
 
     await handlers.get(APP_UPDATER_CHANNELS.checkForUpdates)?.();
 
-    updater.emit("checking-for-update");
     updater.emit("update-available", {
       version: "0.2.0",
     });
@@ -181,7 +164,7 @@ describe("registerAppUpdater()", () => {
   });
 
   it("broadcasts state changes from updater events", () => {
-    const { broadcastState, updater } = createController();
+    const { broadcastState, updater } = createHarness();
 
     updater.emit("update-available", {
       version: "0.2.0",
@@ -200,7 +183,7 @@ describe("registerAppUpdater()", () => {
   });
 
   it("keeps update errors visible after a version is found", () => {
-    const { broadcastState, updater } = createController();
+    const { broadcastState, updater } = createHarness();
 
     updater.emit("update-available", {
       version: "0.2.0",
@@ -217,7 +200,7 @@ describe("registerAppUpdater()", () => {
   });
 
   it("keeps downloaded updates restartable after updater errors", () => {
-    const { broadcastState, updater } = createController();
+    const { broadcastState, updater } = createHarness();
 
     updater.emit("update-downloaded", {
       version: "0.2.0",
@@ -234,41 +217,29 @@ describe("registerAppUpdater()", () => {
   });
 
   it("stays unavailable when auto-updates are disabled", async () => {
-    const { controller, handlers, scheduleInterval, scheduleTimeout, updater } =
-      createController({
-        supportsAutoUpdates: false,
-      });
+    const { handlers, updater } = createHarness({ supportMode: "disabled" });
 
-    controller.start();
-
-    expect(controller.getState()).toStrictEqual({
-      availableVersion: null,
-      currentVersion: "0.1.0",
-      errorMessage: null,
-      progressPercent: null,
-      status: "unavailable",
-    });
-    expect(scheduleTimeout).not.toHaveBeenCalled();
-    expect(scheduleInterval).not.toHaveBeenCalled();
-
+    await expect(
+      handlers.get(APP_UPDATER_CHANNELS.getState)?.()
+    ).resolves.toMatchObject({ data: { status: "unavailable" }, ok: true });
     await handlers.get(APP_UPDATER_CHANNELS.downloadUpdate)?.();
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
 
     expect(updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(updater.checkForUpdates).not.toHaveBeenCalled();
   });
 
-  it("schedules startup and periodic update checks", () => {
-    const { controller, scheduleInterval, scheduleTimeout, updater } =
-      createController();
+  it("checks for updates shortly after startup", () => {
+    const { updater } = createHarness();
 
-    controller.start();
+    vi.advanceTimersByTime(15_000);
 
-    expect(scheduleTimeout.mock.calls).toHaveLength(1);
-    expect(scheduleInterval.mock.calls).toHaveLength(1);
-    expect(updater.autoDownload).toBeFalsy();
+    expect(updater.checkForUpdates).toHaveBeenCalledOnce();
+    expect(updater.autoDownload).toBe(false);
   });
 
   it("allows prerelease updates for prerelease app versions", () => {
-    const { updater } = createController({
+    const { updater } = createHarness({
       currentVersion: "0.1.1-beta.9",
     });
 
@@ -276,7 +247,7 @@ describe("registerAppUpdater()", () => {
   });
 
   it("does not allow prerelease updates for stable app versions", () => {
-    const { updater } = createController({
+    const { updater } = createHarness({
       currentVersion: "0.1.1",
     });
 
@@ -284,25 +255,9 @@ describe("registerAppUpdater()", () => {
   });
 
   it("enables the documented dev updater flow when dev-app-update.yml exists", () => {
-    const updater = new FakeAutoUpdater();
+    const { updater } = createHarness({ supportMode: "development" });
 
-    registerAppUpdater({
-      broadcastState: vi.fn(),
-      currentVersion: "0.1.0",
-      handleIpc: vi.fn(),
-      log: {
-        error: vi.fn(),
-        info: vi.fn(),
-        warn: vi.fn(),
-      },
-      markQuitting: vi.fn(),
-      scheduleInterval: vi.fn(),
-      scheduleTimeout: vi.fn(),
-      supportMode: "development",
-      updater,
-    });
-
-    expect(updater.forceDevUpdateConfig).toBeTruthy();
+    expect(updater.forceDevUpdateConfig).toBe(true);
   });
 });
 

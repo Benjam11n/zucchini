@@ -1,156 +1,100 @@
-import { LazyMotion, domAnimation } from "framer-motion";
 import { CalendarRange } from "lucide-react";
 
+import { FocusQuotaRow } from "@/renderer/features/today/components/focus-quota-row/focus-quota-row";
+import { PeriodicHabitListItem } from "@/renderer/features/today/components/periodic-habit-list-item/periodic-habit-list-item";
+import { getHabitRowId } from "@/renderer/features/today/lib/today-keyboard-row-ids";
 import { HabitListCard } from "@/renderer/shared/components/ui/habit-list";
-import type { KeyboardRowProps } from "@/renderer/shared/components/ui/habit-list-item-types";
-import { useHabitCategoryPreferences } from "@/renderer/shared/providers/habit-category-preferences";
+import type { KeyboardRowProps } from "@/renderer/shared/components/ui/habit-list-item";
 import { formatDateKey } from "@/shared/domain/date-format";
 import type { FocusQuotaGoalWithStatus } from "@/shared/domain/goal";
-import type { HabitFrequency, HabitWithStatus } from "@/shared/domain/habit";
+import type { HabitWithStatus } from "@/shared/domain/habit";
 import { getHabitPeriod } from "@/shared/domain/habit-period";
 
-import { PeriodicHabitSection } from "../periodic-habit-section/periodic-habit-section";
+const PERIODS = [
+  { frequency: "weekly", title: "This Week" },
+  { frequency: "monthly", title: "This Month" },
+] as const;
 
 interface PeriodicHabitChecklistProps {
   dateKey: string;
   focusQuotaGoals: FocusQuotaGoalWithStatus[];
-  getKeyboardRowProps?: (rowId: string) => KeyboardRowProps | undefined;
+  getRowProps?: (rowId: string) => KeyboardRowProps | undefined;
   habits: HabitWithStatus[];
-  onDecrementHabitProgress?: (habitId: number) => void;
-  onIncrementHabitProgress?: (habitId: number) => void;
-  readOnly?: boolean;
-  title?: string;
-}
-
-const PERIOD_SECTIONS: { title: string; value: HabitFrequency }[] = [
-  {
-    title: "This Week",
-    value: "weekly",
-  },
-  {
-    title: "This Month",
-    value: "monthly",
-  },
-];
-
-function formatResetLabel(periodEnd: string): string {
-  return `Resets ${formatDateKey(periodEnd, "shortDateWithDayShort")}`;
+  /** Without it, the list is read-only. */
+  onChangeProgress?: (habitId: number, change: -1 | 1) => void;
 }
 
 export function PeriodicHabitChecklist({
   dateKey,
   focusQuotaGoals,
-  getKeyboardRowProps,
+  getRowProps,
   habits,
-  onDecrementHabitProgress,
-  onIncrementHabitProgress,
-  readOnly = false,
-  title = "Beyond Today",
+  onChangeProgress,
 }: PeriodicHabitChecklistProps) {
-  const categoryPreferences = useHabitCategoryPreferences();
-  let trackedGoalCount = 0;
-  let completedGoalCount = 0;
-  let aggregateCompletionRatio = 0;
+  const goalRatios = [
+    ...habits.map((habit) => habit.completedCount / habit.targetCount),
+    ...focusQuotaGoals.map(
+      (goal) => goal.completedMinutes / goal.targetMinutes
+    ),
+  ].map((ratio) => Math.min(ratio, 1));
 
-  const sections = [];
-
-  for (const section of PERIOD_SECTIONS) {
-    const sectionHabits = habits.filter(
-      (habit) => habit.frequency === section.value
-    );
-    const sectionFocusQuotaGoals = focusQuotaGoals.filter(
-      (goal) => goal.frequency === section.value
-    );
-    const period = getHabitPeriod(section.value, dateKey);
-    const completedCount = sectionHabits.reduce(
-      (total, habit) => total + (habit.completedCount ?? 0),
-      0
-    );
-    const targetCount = sectionHabits.reduce(
-      (total, habit) => total + (habit.targetCount ?? 1),
-      0
-    );
-    const completedMinutes = sectionFocusQuotaGoals.reduce(
-      (total, goal) => total + goal.completedMinutes,
-      0
-    );
-    const targetMinutes = sectionFocusQuotaGoals.reduce(
-      (total, goal) => total + goal.targetMinutes,
-      0
-    );
-
-    const completedHabitGoals = sectionHabits.filter(
-      (habit) => habit.completed
-    ).length;
-    const goalCount = sectionHabits.length + sectionFocusQuotaGoals.length;
-    let sectionCompletionRatio = 0;
-    for (const habit of sectionHabits) {
-      const target = habit.targetCount ?? 1;
-      sectionCompletionRatio += Math.min(
-        (habit.completedCount ?? 0) / target,
-        1
-      );
-    }
-    for (const goal of sectionFocusQuotaGoals) {
-      sectionCompletionRatio += Math.min(
-        goal.completedMinutes / goal.targetMinutes,
-        1
-      );
-    }
-
-    trackedGoalCount += goalCount;
-    completedGoalCount +=
-      completedHabitGoals +
-      sectionFocusQuotaGoals.filter((goal) => goal.completed).length;
-    aggregateCompletionRatio += sectionCompletionRatio;
-
-    if (sectionHabits.length === 0 && sectionFocusQuotaGoals.length === 0) {
-      continue;
-    }
-
-    sections.push({
-      ...section,
-      completedCount,
-      completedHabitGoalCount: completedHabitGoals,
-      completedMinutes,
-      focusQuotaGoals: sectionFocusQuotaGoals,
-      goalCount,
-      habits: sectionHabits,
-      resetLabel: formatResetLabel(period.end),
-      targetCount,
-      targetMinutes,
-    });
-  }
-
-  if (sections.length === 0) {
+  if (goalRatios.length === 0) {
     return null;
   }
 
-  const progressProps =
-    trackedGoalCount > 0
-      ? {
-          progressLabel: `${completedGoalCount}/${trackedGoalCount}`,
-          progressValue: Math.round(
-            (aggregateCompletionRatio / trackedGoalCount) * 100
-          ),
-        }
-      : {};
-
   return (
-    <LazyMotion features={domAnimation}>
-      <HabitListCard title={title} icon={CalendarRange} {...progressProps}>
-        {sections.map((section) => (
-          <PeriodicHabitSection
-            key={section.value}
-            categoryPreferences={categoryPreferences}
-            getKeyboardRowProps={getKeyboardRowProps}
-            onDecrementHabitProgress={onDecrementHabitProgress}
-            onIncrementHabitProgress={onIncrementHabitProgress}
-            readOnly={readOnly}
-            section={section}
-          />
-        ))}
-      </HabitListCard>
-    </LazyMotion>
+    <HabitListCard
+      completedCount={
+        [...habits, ...focusQuotaGoals].filter(({ completed }) => completed)
+          .length
+      }
+      icon={CalendarRange}
+      progress={
+        goalRatios.reduce((total, ratio) => total + ratio, 0) /
+        goalRatios.length
+      }
+      title="Beyond Today"
+      totalCount={goalRatios.length}
+    >
+      {PERIODS.map(({ frequency, title }) => {
+        const periodHabits = habits.filter(
+          (habit) => habit.frequency === frequency
+        );
+        const periodGoals = focusQuotaGoals.filter(
+          (goal) => goal.frequency === frequency
+        );
+        if (periodHabits.length + periodGoals.length === 0) {
+          return null;
+        }
+
+        return (
+          <div className="grid gap-2.5" key={frequency}>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-medium">{title}</h3>
+              <span className="text-xs text-muted-foreground">
+                Resets{" "}
+                {formatDateKey(
+                  getHabitPeriod(frequency, dateKey).end,
+                  "shortDateWithDayShort"
+                )}
+              </span>
+            </div>
+            <div className="grid gap-1">
+              {periodGoals.map((goal) => (
+                <FocusQuotaRow goal={goal} key={goal.id} />
+              ))}
+              {periodHabits.map((habit) => (
+                <PeriodicHabitListItem
+                  habit={habit}
+                  key={habit.id}
+                  keyboardRowProps={getRowProps?.(getHabitRowId(habit))}
+                  onChangeProgress={onChangeProgress}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </HabitListCard>
   );
 }

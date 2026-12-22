@@ -50,9 +50,7 @@
   --ring: oklch(0.5313 0.1014 153.3713);
   --chart-1: oklch(0.5313 0.1014 153.3713);
   --chart-2: oklch(0.5852 0.0854 61.1363);
-  --chart-3: oklch(0.5107 0.1226 22.3963);
   --chart-4: oklch(0.5907 0.0672 155.9315);
-  --chart-5: oklch(0.7038 0.0439 157.2884);
   --ring-fitness: #ff2d55;
   --ring-fitness-glow: #ff6b8b;
   --ring-nutrition: #78c500;
@@ -60,13 +58,6 @@
   --ring-productivity: #009fb8;
   --ring-productivity-glow: #37c5d8;
   --sidebar: oklch(0.9278 0.0104 158.475);
-  --sidebar-foreground: oklch(0.3391 0.0346 156.2653);
-  --sidebar-primary: oklch(0.5313 0.1014 153.3713);
-  --sidebar-primary-foreground: oklch(0.9854 0.0014 158.688);
-  --sidebar-accent: oklch(0.889 0.0105 158.4615);
-  --sidebar-accent-foreground: oklch(0.2836 0.0272 156.4301);
-  --sidebar-border: oklch(0.8513 0.0142 158.3553);
-  --sidebar-ring: oklch(0.5313 0.1014 153.3713);
   --font-sans: "Satoshi", "Avenir Next", "Segoe UI", sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", "Menlo", monospace;
@@ -121,9 +112,7 @@
   --ring: oklch(0.6369 0.1241 153.2123);
   --chart-1: oklch(0.6369 0.1241 153.2123);
   --chart-2: oklch(0.5961 0.1041 59.8452);
-  --chart-3: oklch(0.5119 0.1503 24.1184);
   --chart-4: oklch(0.6951 0.0955 155.2328);
-  --chart-5: oklch(0.494 0.0548 156.0155);
   --ring-fitness: #ff2d55;
   --ring-fitness-glow: #ff6b8b;
   --ring-nutrition: #a3f900;
@@ -131,13 +120,6 @@
   --ring-productivity: #04c7dd;
   --ring-productivity-glow: #4ddfed;
   --sidebar: oklch(0.1616 0.008 157.6046);
-  --sidebar-foreground: oklch(0.8352 0.0611 157.0203);
-  --sidebar-primary: oklch(0.6369 0.1241 153.2123);
-  --sidebar-primary-foreground: oklch(0.1616 0.008 157.6046);
-  --sidebar-accent: oklch(0.2761 0.0139 157.5773);
-  --sidebar-accent-foreground: oklch(0.901 0.0364 157.8146);
-  --sidebar-border: oklch(0.2797 0.0207 157.0037);
-  --sidebar-ring: oklch(0.6369 0.1241 153.2123);
   --font-sans: "Satoshi", "Avenir Next", "Segoe UI", sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", "Menlo", monospace;
@@ -185,17 +167,8 @@
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
   --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
 
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
@@ -244,35 +217,21 @@
     @apply text-[0.68rem] font-semibold uppercase tracking-wider text-muted-foreground;
   }
 
-  .ui-display {
-    @apply tracking-tight;
-  }
-
   .habit-completion-pop {
     animation: habit-completion-pop 260ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .habit-progress-fill {
-    position: relative;
-    overflow: hidden;
+  /* Lasts as long as CELEBRATION_DURATION_MS in use-today-feedback.ts. */
+  .celebration {
+    animation: celebration 2200ms both;
   }
 
-  .habit-progress-fill::after {
-    animation: habit-progress-shimmer 520ms cubic-bezier(0.22, 1, 0.36, 1);
-    background: linear-gradient(
-      90deg,
-      transparent,
-      color-mix(in srgb, currentColor 34%, transparent),
-      transparent
-    );
-    content: "";
-    inset: 0;
-    position: absolute;
-    transform: translateX(110%);
+  .celebration-confetti {
+    animation: celebration-confetti 1450ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
-  .selected-day-pulse {
-    animation: selected-day-pulse 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  .celebration-mascot {
+    animation: celebration-mascot 420ms ease-out;
   }
 }
 
@@ -291,25 +250,40 @@
   }
 }
 
-@keyframes habit-progress-shimmer {
+@keyframes celebration {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  88% {
+    opacity: 1;
+  }
+}
+
+@keyframes celebration-confetti {
   0% {
     opacity: 0;
-    transform: translateX(-120%);
+    rotate: var(--confetti-from);
   }
-  20% {
+  33%,
+  66% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translateX(120%);
+    rotate: var(--confetti-to);
+    translate: var(--confetti-x) var(--confetti-y);
   }
 }
 
-@keyframes selected-day-pulse {
+@keyframes celebration-mascot {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 34%, transparent);
+    rotate: -8deg;
+    scale: 0.7;
   }
-  100% {
-    box-shadow: 0 0 0 8px color-mix(in srgb, var(--primary) 0%, transparent);
+  50% {
+    rotate: 3deg;
+    scale: 1.08;
   }
 }

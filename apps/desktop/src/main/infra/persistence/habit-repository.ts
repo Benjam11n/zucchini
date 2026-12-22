@@ -1,14 +1,11 @@
-/**
- * Habit CRUD repository.
- *
- * Handles inserting, renaming, archiving, reordering, and querying habits
- * from the `habits` SQLite table. Delegates to Drizzle ORM for all queries
- * and maps rows to domain `Habit` objects via shared mappers.
- */
 import { and, asc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
 
 import { habitPausePeriods, habits } from "@/main/infra/db/schema";
 import type { SqliteDatabaseClient } from "@/main/infra/db/sqlite-client";
+import {
+  normalizeHabitTargetCount,
+  normalizeHabitWeekdays,
+} from "@/shared/domain/habit";
 import type {
   Habit,
   HabitCategory,
@@ -16,14 +13,22 @@ import type {
   HabitPausePeriod,
   HabitWeekday,
 } from "@/shared/domain/habit";
-import { normalizeHabitTargetCount } from "@/shared/domain/habit";
 
-import { mapHabit, mapHabitPausePeriod } from "./mappers";
+import { mapHabit } from "./mappers";
+
+interface NewHabit {
+  category: HabitCategory;
+  frequency: HabitFrequency;
+  name: string;
+  selectedWeekdays?: HabitWeekday[] | null | undefined;
+  targetCount?: number | null | undefined;
+}
 
 function serializeHabitWeekdays(
-  selectedWeekdays: readonly HabitWeekday[] | null
+  selectedWeekdays: readonly HabitWeekday[] | null | undefined
 ): string | null {
-  return selectedWeekdays ? JSON.stringify(selectedWeekdays) : null;
+  const weekdays = normalizeHabitWeekdays(selectedWeekdays);
+  return weekdays ? JSON.stringify(weekdays) : null;
 }
 
 export class SqliteHabitsRepository {
@@ -34,271 +39,126 @@ export class SqliteHabitsRepository {
   }
 
   getHabits(): Habit[] {
-    return this.client.run("getHabits", () =>
-      this.client
-        .getDrizzle()
-        .select({
-          ...getTableColumns(habits),
-          pausedAt: sql<
-            string | null
-          >`(select paused_at from habit_pause_periods where habit_id = ${habits.id} and resumed_at is null order by paused_at desc, id desc limit 1)`,
-        })
-        .from(habits)
-        .where(eq(habits.isArchived, false))
-        .orderBy(asc(habits.sortOrder), asc(habits.id))
-        .all()
-        .map((row) => mapHabit(row))
-    );
+    return this.client.db
+      .select({
+        ...getTableColumns(habits),
+        pausedAt: sql<
+          string | null
+        >`(select paused_at from habit_pause_periods where habit_id = ${habits.id} and resumed_at is null order by paused_at desc, id desc limit 1)`,
+      })
+      .from(habits)
+      .where(eq(habits.isArchived, false))
+      .orderBy(asc(habits.sortOrder), asc(habits.id))
+      .all()
+      .map(mapHabit);
   }
 
   getHabitById(habitId: number): Habit | null {
-    return this.client.run("getHabitById", () => {
-      const row = this.client
-        .getDrizzle()
-        .select({
-          ...getTableColumns(habits),
-          pausedAt: sql<
-            string | null
-          >`(select paused_at from habit_pause_periods where habit_id = ${habits.id} and resumed_at is null order by paused_at desc, id desc limit 1)`,
-        })
-        .from(habits)
-        .where(and(eq(habits.id, habitId), eq(habits.isArchived, false)))
-        .get();
-
-      return row ? mapHabit(row) : null;
-    });
+    return this.getHabits().find(({ id }) => id === habitId) ?? null;
   }
 
   getPausePeriods(): HabitPausePeriod[] {
-    return this.client.run("getPausePeriods", () =>
-      this.client
-        .getDrizzle()
-        .select()
-        .from(habitPausePeriods)
-        .all()
-        .map((row) => mapHabitPausePeriod(row))
-    );
+    return this.client.db.select().from(habitPausePeriods).all();
   }
 
-  getPausePeriodsForHabit(habitId: number): HabitPausePeriod[] {
-    return this.client.run("getPausePeriodsForHabit", () =>
-      this.client
-        .getDrizzle()
-        .select()
-        .from(habitPausePeriods)
-        .where(eq(habitPausePeriods.habitId, habitId))
-        .all()
-        .map((row) => mapHabitPausePeriod(row))
-    );
+  insertHabit(habit: NewHabit, createdAt: string): number {
+    return this.client.db
+      .insert(habits)
+      .values({
+        category: habit.category,
+        createdAt,
+        frequency: habit.frequency,
+        name: habit.name,
+        selectedWeekdays: serializeHabitWeekdays(habit.selectedWeekdays),
+        sortOrder: 0,
+        targetCount: normalizeHabitTargetCount(
+          habit.frequency,
+          habit.targetCount
+        ),
+      })
+      .returning({ id: habits.id })
+      .get().id;
   }
 
-  getMaxSortOrder(): number {
-    return this.client.run("getMaxSortOrder", () => {
-      const row = this.client
-        .getDrizzle()
-        .select({
-          maxSortOrder: sql<number>`coalesce(max(${habits.sortOrder}), -1)`,
-        })
-        .from(habits)
-        .where(eq(habits.isArchived, false))
-        .get();
-
-      return row?.maxSortOrder ?? -1;
-    });
-  }
-
-  insertHabit(
-    name: string,
-    category: HabitCategory,
-    frequency: HabitFrequency,
-    selectedWeekdays: HabitWeekday[] | null,
-    targetCount: number,
-    sortOrder: number,
-    createdAt: string
-  ): number {
-    return this.client.run("insertHabit", () => {
-      const result = this.client
-        .getDrizzle()
-        .insert(habits)
-        .values({
-          category,
-          createdAt,
-          frequency,
-          name,
-          selectedWeekdays: serializeHabitWeekdays(selectedWeekdays),
-          sortOrder,
-          targetCount: normalizeHabitTargetCount(frequency, targetCount),
-        })
-        .returning({
-          id: habits.id,
-        })
-        .get();
-
-      return result.id;
-    });
+  private updateHabit(
+    habitId: number,
+    values: Partial<typeof habits.$inferInsert>
+  ): void {
+    this.client.db
+      .update(habits)
+      .set(values)
+      .where(eq(habits.id, habitId))
+      .run();
   }
 
   renameHabit(habitId: number, name: string): void {
-    this.client.run("renameHabit", () => {
-      this.client
-        .getDrizzle()
-        .update(habits)
-        .set({ name })
-        .where(and(eq(habits.id, habitId), eq(habits.isArchived, false)))
-        .run();
-    });
+    this.updateHabit(habitId, { name });
   }
 
   updateHabitCategory(habitId: number, category: HabitCategory): void {
-    this.client.run("updateHabitCategory", () => {
-      this.client
-        .getDrizzle()
-        .update(habits)
-        .set({ category })
-        .where(and(eq(habits.id, habitId), eq(habits.isArchived, false)))
-        .run();
-    });
+    this.updateHabit(habitId, { category });
   }
 
   updateHabitFrequency(
     habitId: number,
     frequency: HabitFrequency,
-    targetCount: number
+    targetCount: number | null | undefined
   ): void {
-    this.client.run("updateHabitFrequency", () => {
-      this.client
-        .getDrizzle()
-        .update(habits)
-        .set({
-          frequency,
-          selectedWeekdays: null,
-          targetCount: normalizeHabitTargetCount(frequency, targetCount),
-        })
-        .where(and(eq(habits.id, habitId), eq(habits.isArchived, false)))
-        .run();
+    this.updateHabit(habitId, {
+      frequency,
+      selectedWeekdays: null,
+      targetCount: normalizeHabitTargetCount(frequency, targetCount),
     });
   }
 
   updateHabitTargetCount(habitId: number, targetCount: number): void {
-    this.client.run("updateHabitTargetCount", () => {
-      const habit = this.getHabitById(habitId);
-      if (!habit) {
-        return;
-      }
-
-      this.client
-        .getDrizzle()
-        .update(habits)
-        .set({
-          targetCount: normalizeHabitTargetCount(habit.frequency, targetCount),
-        })
-        .where(and(eq(habits.id, habitId), eq(habits.isArchived, false)))
-        .run();
-    });
+    const habit = this.getHabitById(habitId);
+    if (habit) {
+      this.updateHabit(habitId, {
+        targetCount: normalizeHabitTargetCount(habit.frequency, targetCount),
+      });
+    }
   }
 
   updateHabitWeekdays(
     habitId: number,
     selectedWeekdays: HabitWeekday[] | null
   ): void {
-    this.client.run("updateHabitWeekdays", () => {
-      this.client
-        .getDrizzle()
-        .update(habits)
-        .set({
-          selectedWeekdays: serializeHabitWeekdays(selectedWeekdays),
-        })
-        .where(and(eq(habits.id, habitId), eq(habits.isArchived, false)))
-        .run();
+    this.updateHabit(habitId, {
+      selectedWeekdays: serializeHabitWeekdays(selectedWeekdays),
     });
   }
 
   pauseHabit(habitId: number, pausedAt: string): void {
-    this.client.run("pauseHabit", () => {
-      const habit = this.getHabitById(habitId);
-      if (!habit || habit.pausedAt) {
-        return;
-      }
-
-      this.client
-        .getDrizzle()
+    const habit = this.getHabitById(habitId);
+    if (habit && !habit.pausedAt) {
+      this.client.db
         .insert(habitPausePeriods)
-        .values({
-          habitId,
-          pausedAt,
-          resumedAt: null,
-        })
+        .values({ habitId, pausedAt })
         .run();
-    });
+    }
   }
 
   resumeHabit(habitId: number, resumedAt: string): void {
-    this.client.run("resumeHabit", () => {
-      const habit = this.getHabitById(habitId);
-      if (!habit || !habit.pausedAt) {
-        return;
-      }
-      this.client
-        .getDrizzle()
-        .update(habitPausePeriods)
-        .set({ resumedAt })
-        .where(
-          and(
-            eq(habitPausePeriods.habitId, habitId),
-            isNull(habitPausePeriods.resumedAt)
-          )
+    this.client.db
+      .update(habitPausePeriods)
+      .set({ resumedAt })
+      .where(
+        and(
+          eq(habitPausePeriods.habitId, habitId),
+          isNull(habitPausePeriods.resumedAt)
         )
-        .run();
-    });
+      )
+      .run();
   }
 
-  archiveHabit(habitId: number): void {
-    this.client.run("archiveHabit", () => {
-      this.client
-        .getDrizzle()
-        .update(habits)
-        .set({ isArchived: true })
-        .where(eq(habits.id, habitId))
-        .run();
-    });
-  }
-
-  unarchiveHabit(habitId: number): void {
-    this.client.run("unarchiveHabit", () => {
-      this.client
-        .getDrizzle()
-        .update(habits)
-        .set({ isArchived: false })
-        .where(eq(habits.id, habitId))
-        .run();
-    });
-  }
-
-  normalizeHabitOrder(): void {
-    this.client.run("normalizeHabitOrder", () => {
-      const activeHabits = this.getHabits();
-
-      for (const [index, habit] of activeHabits.entries()) {
-        this.client
-          .getDrizzle()
-          .update(habits)
-          .set({ sortOrder: index })
-          .where(eq(habits.id, habit.id))
-          .run();
-      }
-    });
+  setHabitArchived(habitId: number, isArchived: boolean): void {
+    this.updateHabit(habitId, { isArchived });
   }
 
   reorderHabits(habitIds: number[]): void {
-    this.client.run("reorderHabits", () => {
-      for (const [index, habitId] of habitIds.entries()) {
-        this.client
-          .getDrizzle()
-          .update(habits)
-          .set({ sortOrder: index })
-          .where(eq(habits.id, habitId))
-          .run();
-      }
-    });
+    for (const [sortOrder, habitId] of habitIds.entries()) {
+      this.updateHabit(habitId, { sortOrder });
+    }
   }
 }

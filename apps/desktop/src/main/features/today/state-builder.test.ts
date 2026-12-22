@@ -1,10 +1,10 @@
 import {
-  buildHistoryDay,
   buildTodayPreviewSummary,
   buildTodayState,
 } from "@/main/features/today/state-builder";
-import type { TodayReadModelRepository } from "@/main/features/today/state-builder";
+import type { SqliteAppRepository } from "@/main/infra/persistence/sqlite-app-repository";
 import type { Clock } from "@/shared/domain/clock";
+import { createEmptyTodayDetails } from "@/test/fixtures/today-state";
 
 function createRepository(
   overrides: {
@@ -14,17 +14,15 @@ function createRepository(
     getFocusSessionsInRange?: ReturnType<typeof vi.fn>;
     getDayStatus?: ReturnType<typeof vi.fn>;
     getHabitCarryoversForDate?: ReturnType<typeof vi.fn>;
-    getHistoricalHabitPeriodStatusesOverlappingRange?: ReturnType<typeof vi.fn>;
     getHabitsWithStatus?: ReturnType<typeof vi.fn>;
     getHabitWithStatus?: ReturnType<typeof vi.fn>;
     getPersistedCategoryStreakStates?: ReturnType<typeof vi.fn>;
     getPersistedHabitStreakStates?: ReturnType<typeof vi.fn>;
     getPersistedStreakState?: ReturnType<typeof vi.fn>;
-    getSettledHistory?: ReturnType<typeof vi.fn>;
     getSettings?: ReturnType<typeof vi.fn>;
     getWindDownActionsWithStatus?: ReturnType<typeof vi.fn>;
   } = {}
-): TodayReadModelRepository {
+): SqliteAppRepository {
   return {
     focusSessions: {
       listSessionsInRange: overrides.getFocusSessionsInRange ?? vi.fn(() => []),
@@ -38,10 +36,6 @@ function createRepository(
         overrides.getHabitCarryoversForDate ?? vi.fn(() => []),
       getHabitWithStatus: overrides.getHabitWithStatus ?? vi.fn(() => null),
       getHabitsWithStatus: overrides.getHabitsWithStatus ?? vi.fn(() => []),
-      getHistoricalHabitPeriodStatusesOverlappingRange:
-        overrides.getHistoricalHabitPeriodStatusesOverlappingRange ??
-        vi.fn(() => []),
-      getSettledHistory: overrides.getSettledHistory ?? vi.fn(() => []),
     },
     settings: {
       getSettings:
@@ -66,7 +60,6 @@ function createRepository(
           remindersEnabled: false,
           resetFocusTimerShortcut: "Command+Shift+R",
           themeMode: "system",
-          timezone: "Asia/Singapore",
           toggleFocusTimerShortcut: "Command+Shift+T",
         })),
     },
@@ -85,8 +78,6 @@ function createRepository(
         })),
     },
     windDownActions: {
-      ensureStatusRowsForDate:
-        overrides.ensureWindDownStatusRowsForDate ?? vi.fn(),
       getActionsWithStatus:
         overrides.getWindDownActionsWithStatus ?? vi.fn(() => []),
     },
@@ -114,9 +105,6 @@ describe("state builder", () => {
       expect(repository.history.ensureStatusRowsForDate).toHaveBeenCalledWith(
         "2026-03-08"
       );
-      expect(
-        repository.windDownActions.ensureStatusRowsForDate
-      ).toHaveBeenCalledWith("2026-03-08");
     });
 
     it("returns zero focus minutes when no sessions exist", () => {
@@ -187,6 +175,7 @@ describe("state builder", () => {
             id: 2,
             isArchived: false,
             name: "Stretch",
+            pausedAt: null,
             selectedWeekdays: null,
             sortOrder: 1,
             sourceDate: "2026-03-07",
@@ -204,6 +193,7 @@ describe("state builder", () => {
             id: 1,
             isArchived: false,
             name: "Plan",
+            pausedAt: null,
             selectedWeekdays: null,
             sortOrder: 0,
             targetCount: 1,
@@ -236,6 +226,7 @@ describe("state builder", () => {
             id: 2,
             isArchived: false,
             name: "Stretch",
+            pausedAt: null,
             selectedWeekdays: null,
             sortOrder: 1,
             sourceDate: "2026-03-07",
@@ -253,6 +244,7 @@ describe("state builder", () => {
             id: 1,
             isArchived: false,
             name: "Plan",
+            pausedAt: null,
             selectedWeekdays: null,
             sortOrder: 0,
             targetCount: 1,
@@ -277,11 +269,13 @@ describe("state builder", () => {
       const runHabit = {
         category: "fitness" as const,
         completed: true,
+        completedCount: 1,
         createdAt: "2025-12-30T00:00:00.000Z",
         frequency: "daily" as const,
         id: 1,
         isArchived: false,
         name: "Run",
+        pausedAt: null,
         selectedWeekdays: null,
         sortOrder: 0,
         targetCount: 1,
@@ -314,11 +308,13 @@ describe("state builder", () => {
       const runHabit = {
         category: "fitness" as const,
         completed: true,
+        completedCount: 1,
         createdAt: "2025-12-30T00:00:00.000Z",
         frequency: "daily" as const,
         id: 1,
         isArchived: false,
         name: "Run",
+        pausedAt: null,
         selectedWeekdays: null,
         sortOrder: 0,
         targetCount: 1,
@@ -354,11 +350,13 @@ describe("state builder", () => {
         {
           category: "fitness" as const,
           completed: true,
+          completedCount: 1,
           createdAt: "2025-12-30T00:00:00.000Z",
           frequency: "daily" as const,
           id: 1,
           isArchived: false,
           name: "Run",
+          pausedAt: null,
           selectedWeekdays: null,
           sortOrder: 0,
           targetCount: 1,
@@ -366,11 +364,13 @@ describe("state builder", () => {
         {
           category: "nutrition" as const,
           completed: false,
+          completedCount: 0,
           createdAt: "2025-12-30T00:00:00.000Z",
           frequency: "daily" as const,
           id: 2,
           isArchived: false,
           name: "Water",
+          pausedAt: null,
           selectedWeekdays: null,
           sortOrder: 1,
           targetCount: 1,
@@ -415,11 +415,13 @@ describe("state builder", () => {
         {
           category: "fitness" as const,
           completed: true,
+          completedCount: 1,
           createdAt: "2025-12-30T00:00:00.000Z",
           frequency: "daily" as const,
           id: 1,
           isArchived: false,
           name: "Run",
+          pausedAt: null,
           selectedWeekdays: null,
           sortOrder: 0,
           targetCount: 1,
@@ -427,11 +429,13 @@ describe("state builder", () => {
         {
           category: "nutrition" as const,
           completed: false,
+          completedCount: 0,
           createdAt: "2025-12-30T00:00:00.000Z",
           frequency: "daily" as const,
           id: 2,
           isArchived: false,
           name: "Water",
+          pausedAt: null,
           selectedWeekdays: null,
           sortOrder: 1,
           targetCount: 1,
@@ -465,11 +469,13 @@ describe("state builder", () => {
         {
           category: "fitness" as const,
           completed: true,
+          completedCount: 1,
           createdAt: "2025-12-30T00:00:00.000Z",
           frequency: "daily" as const,
           id: 1,
           isArchived: false,
           name: "Run",
+          pausedAt: null,
           selectedWeekdays: null,
           sortOrder: 0,
           targetCount: 1,
@@ -507,11 +513,13 @@ describe("state builder", () => {
         {
           category: "fitness" as const,
           completed: true,
+          completedCount: 1,
           createdAt: "2025-12-30T00:00:00.000Z",
           frequency: "daily" as const,
           id: 1,
           isArchived: false,
           name: "Run",
+          pausedAt: null,
           selectedWeekdays: null,
           sortOrder: 0,
           targetCount: 1,
@@ -548,6 +556,7 @@ describe("state builder", () => {
   describe("buildTodayPreviewSummary", () => {
     it("marks the day as complete when all daily habits are done", () => {
       const todayState = {
+        ...createEmptyTodayDetails("2026-03-08"),
         date: "2026-03-08",
         dayStatus: null,
         focusMinutes: 30,
@@ -562,6 +571,8 @@ describe("state builder", () => {
             id: 1,
             isArchived: false,
             name: "Run",
+            pausedAt: null,
+            selectedWeekdays: null,
             sortOrder: 0,
             targetCount: 1,
           },
@@ -586,6 +597,7 @@ describe("state builder", () => {
 
     it("marks the day as incomplete when any daily habit is not done", () => {
       const todayState = {
+        ...createEmptyTodayDetails("2026-03-08"),
         date: "2026-03-08",
         dayStatus: null,
         focusMinutes: 0,
@@ -600,6 +612,8 @@ describe("state builder", () => {
             id: 1,
             isArchived: false,
             name: "Run",
+            pausedAt: null,
+            selectedWeekdays: null,
             sortOrder: 0,
             targetCount: 1,
           },
@@ -612,6 +626,8 @@ describe("state builder", () => {
             id: 2,
             isArchived: false,
             name: "Drink water",
+            pausedAt: null,
+            selectedWeekdays: null,
             sortOrder: 1,
             targetCount: 1,
           },
@@ -636,6 +652,7 @@ describe("state builder", () => {
 
     it("ignores weekly habits when evaluating daily completion", () => {
       const todayState = {
+        ...createEmptyTodayDetails("2026-03-08"),
         date: "2026-03-08",
         dayStatus: null,
         focusMinutes: 0,
@@ -650,6 +667,8 @@ describe("state builder", () => {
             id: 1,
             isArchived: false,
             name: "Run",
+            pausedAt: null,
+            selectedWeekdays: null,
             sortOrder: 0,
             targetCount: 1,
           },
@@ -662,6 +681,8 @@ describe("state builder", () => {
             id: 2,
             isArchived: false,
             name: "Weekly review",
+            pausedAt: null,
+            selectedWeekdays: null,
             sortOrder: 1,
             targetCount: 1,
           },
@@ -681,115 +702,6 @@ describe("state builder", () => {
       );
 
       expect(summary.allCompleted).toBe(true);
-    });
-  });
-
-  describe("buildHistoryDay", () => {
-    it("builds a history day with category progress from daily habits", () => {
-      const summary = {
-        allCompleted: true,
-        completedAt: "2026-03-08T09:30:00.000Z",
-        date: "2026-03-08",
-        dayStatus: null,
-        freezeUsed: false,
-        streakCountAfterDay: 3,
-      };
-      const habits = [
-        {
-          category: "fitness" as const,
-          completed: true,
-          completedCount: 1,
-          createdAt: "2026-03-01T00:00:00.000Z",
-          frequency: "daily" as const,
-          id: 1,
-          isArchived: false,
-          name: "Run",
-          sortOrder: 0,
-          targetCount: 1,
-        },
-      ];
-
-      const historyDay = buildHistoryDay(summary, habits, 30, []);
-
-      expect(historyDay.date).toBe("2026-03-08");
-      expect(historyDay.focusMinutes).toBe(30);
-      expect(historyDay.categoryProgress).toHaveLength(3);
-      const fitness = historyDay.categoryProgress.find(
-        (p) => p.category === "fitness"
-      );
-      expect(fitness).toMatchObject({
-        completed: 1,
-        progress: 100,
-        total: 1,
-      });
-    });
-
-    it("includes focusQuotaGoals when provided", () => {
-      const summary = {
-        allCompleted: false,
-        completedAt: null,
-        date: "2026-03-08",
-        dayStatus: null,
-        freezeUsed: false,
-        streakCountAfterDay: 0,
-      };
-      const habits: never[] = [];
-      const focusQuotaGoals = [
-        {
-          archivedAt: null,
-          completed: false,
-          completedMinutes: 30,
-          createdAt: "2026-03-01T00:00:00.000Z",
-          frequency: "weekly" as const,
-          id: 1,
-          isArchived: false,
-          kind: "focus-quota" as const,
-          periodEnd: "2026-03-08",
-          periodStart: "2026-03-02",
-          targetMinutes: 120,
-        },
-      ];
-
-      const historyDay = buildHistoryDay(summary, habits, 30, focusQuotaGoals);
-
-      expect(historyDay.focusQuotaGoals).toStrictEqual(focusQuotaGoals);
-    });
-
-    it("includes empty focusQuotaGoals array when provided", () => {
-      const summary = {
-        allCompleted: false,
-        completedAt: null,
-        date: "2026-03-08",
-        dayStatus: null,
-        freezeUsed: false,
-        streakCountAfterDay: 0,
-      };
-      const habits: never[] = [];
-
-      const historyDay = buildHistoryDay(summary, habits, 0, []);
-
-      expect(historyDay.focusQuotaGoals).toStrictEqual([]);
-    });
-
-    it("omits focusQuotaGoals when undefined", () => {
-      const summary = {
-        allCompleted: false,
-        completedAt: null,
-        date: "2026-03-08",
-        dayStatus: null,
-        freezeUsed: false,
-        streakCountAfterDay: 0,
-      };
-      const habits: never[] = [];
-
-      const historyDay = buildHistoryDay(
-        summary,
-        habits,
-        0,
-        undefined as never
-      );
-
-      expect("focusQuotaGoals" in historyDay).toBe(false);
     });
   });
 });

@@ -1,19 +1,21 @@
-import type { LoggerPort, SessionSecurityPort } from "@/main/app/ports";
+import type { Session } from "electron";
 
-type PermissionWebContents = { getURL: () => string } | null;
+import type { Logger } from "@/main/app/logger";
 
 export function configureSessionSecurity(
-  session: SessionSecurityPort,
-  log: Pick<LoggerPort, "warn">
+  session: Pick<
+    Session,
+    "setPermissionCheckHandler" | "setPermissionRequestHandler"
+  >,
+  log: Pick<Logger, "warn">
 ): void {
   session.setPermissionCheckHandler(
-    (webContents: PermissionWebContents, permission, requestingOrigin) => {
+    (webContents, permission, requestingOrigin) => {
       log.warn("Blocked Electron permission check.", {
         permission,
         rendererUrl: webContents?.getURL() ?? null,
         requestingOrigin,
       });
-
       return false;
     }
   );
@@ -22,7 +24,7 @@ export function configureSessionSecurity(
     (webContents, permission, callback, details) => {
       log.warn("Blocked Electron permission request.", {
         permission,
-        rendererUrl: webContents?.getURL() ?? null,
+        rendererUrl: webContents.getURL(),
         requestingUrl: details.requestingUrl,
       });
       // Electron requires a synchronous callback decision for permission prompts.

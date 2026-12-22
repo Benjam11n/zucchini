@@ -1,68 +1,49 @@
-import { describe, expect, it } from "vitest";
-
 import { isHabitActiveOnDate } from "./habit";
-import type { Habit } from "./habit";
 
-const dailyHabit: Habit = {
-  category: "productivity",
-  createdAt: "2026-03-01T00:00:00.000Z",
-  frequency: "daily",
-  id: 1,
-  isArchived: false,
-  name: "Read",
-  pausedAt: null,
-  selectedWeekdays: null,
-  sortOrder: 0,
-  targetCount: 1,
-};
+const everyDay = { frequency: "daily", selectedWeekdays: null } as const;
 
-describe("habit pause helpers", () => {
-  it("keeps a paused habit active before the pause date", () => {
-    const habit = {
-      ...dailyHabit,
-      pausedAt: "2026-03-08T09:00:00.000Z",
-    };
-
-    expect(isHabitActiveOnDate(habit, "2026-03-07")).toBe(true);
-    expect(isHabitActiveOnDate(habit, "2026-03-08")).toBe(false);
-    expect(isHabitActiveOnDate(habit, "2026-03-09")).toBe(false);
+describe("isHabitActiveOnDate()", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  it("derives the pause date from the provided timezone", () => {
-    const habit = {
-      ...dailyHabit,
-      pausedAt: "2026-03-07T16:30:00.000Z",
-    };
-
-    expect(isHabitActiveOnDate(habit, "2026-03-07", "Asia/Singapore")).toBe(
-      true
-    );
-    expect(isHabitActiveOnDate(habit, "2026-03-08", "Asia/Singapore")).toBe(
-      false
-    );
-    expect(isHabitActiveOnDate(habit, "2026-03-07", "UTC")).toBe(false);
-  });
-
-  it("uses closed pause periods when the habit is currently resumed", () => {
+  it("is inactive from the pause date until the resume date", () => {
+    vi.stubEnv("TZ", "UTC");
     const pausePeriods = [
       {
-        habitId: 1,
         pausedAt: "2026-03-08T09:00:00.000Z",
         resumedAt: "2026-03-10T09:00:00.000Z",
       },
     ];
 
     expect(
-      isHabitActiveOnDate(dailyHabit, "2026-03-07", "UTC", pausePeriods)
-    ).toBe(true);
-    expect(
-      isHabitActiveOnDate(dailyHabit, "2026-03-08", "UTC", pausePeriods)
-    ).toBe(false);
-    expect(
-      isHabitActiveOnDate(dailyHabit, "2026-03-09", "UTC", pausePeriods)
-    ).toBe(false);
-    expect(
-      isHabitActiveOnDate(dailyHabit, "2026-03-10", "UTC", pausePeriods)
-    ).toBe(true);
+      ["2026-03-07", "2026-03-08", "2026-03-09", "2026-03-10"].map((date) =>
+        isHabitActiveOnDate(everyDay, date, pausePeriods)
+      )
+    ).toStrictEqual([true, false, false, true]);
+  });
+
+  it("uses the local date of a pause that has not ended", () => {
+    vi.stubEnv("TZ", "Asia/Singapore");
+    const pausePeriods = [
+      { pausedAt: "2026-03-07T16:30:00.000Z", resumedAt: null },
+    ];
+
+    expect(isHabitActiveOnDate(everyDay, "2026-03-07", pausePeriods)).toBe(
+      true
+    );
+    expect(isHabitActiveOnDate(everyDay, "2026-03-08", pausePeriods)).toBe(
+      false
+    );
+  });
+
+  it("limits daily habits to their selected weekdays", () => {
+    const mondays = {
+      frequency: "daily" as const,
+      selectedWeekdays: [1 as const],
+    };
+
+    expect(isHabitActiveOnDate(mondays, "2026-03-09", [])).toBe(true);
+    expect(isHabitActiveOnDate(mondays, "2026-03-10", [])).toBe(false);
   });
 });

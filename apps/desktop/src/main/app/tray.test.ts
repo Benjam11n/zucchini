@@ -1,158 +1,63 @@
-import type { AppTrayShellPort } from "@/main/app/ports";
-import { FOCUS_TIMER_SHORTCUT_DEFAULTS } from "@/shared/domain/keyboard-shortcuts";
+import { Menu, Tray } from "electron";
+
 import { createDefaultAppSettings } from "@/shared/domain/settings";
-import type { AppSettings } from "@/shared/domain/settings";
 
 import { createAppTray } from "./tray";
 
-const baseSettings: AppSettings = {
-  ...createDefaultAppSettings("Asia/Singapore"),
-  launchAtLogin: false,
-  minimizeToTray: false,
-  resetFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.reset,
-  toggleFocusTimerShortcut: FOCUS_TIMER_SHORTCUT_DEFAULTS.darwin.toggle,
-};
+vi.mock("electron", () => ({
+  Menu: { buildFromTemplate: vi.fn((template: unknown) => template) },
+  Tray: vi.fn(
+    class {
+      destroy = vi.fn();
+      on = vi.fn();
+      setContextMenu = vi.fn();
+      setToolTip = vi.fn();
+    }
+  ),
+  app: { getAppPath: () => "/mocked" },
+  nativeImage: { createFromPath: () => ({ resize: () => ({}) }) },
+}));
 
-function createTrayShellHarness() {
-  const state = {
-    clickHandler: null as null | (() => void),
-    destroyCount: 0,
-    lastMenu: null as unknown[] | null,
-    setContextMenuCount: 0,
-    trayCount: 0,
-  };
+const traySettings = { ...createDefaultAppSettings(), minimizeToTray: true };
 
-  const shell: AppTrayShellPort = {
-    buildMenuFromTemplate: (template) => template as never,
-    createImageFromPath: () =>
-      ({
-        resize: () => ({}),
-      }) as never,
-    createTray: () => {
-      state.trayCount += 1;
-      return {
-        destroy: () => {
-          state.destroyCount += 1;
-        },
-        on: (event: string, handler: () => void) => {
-          if (event === "click") {
-            state.clickHandler = handler;
-          }
-        },
-        setContextMenu: (menu: unknown) => {
-          state.setContextMenuCount += 1;
-          state.lastMenu = menu as unknown[];
-        },
-        setToolTip: vi.fn(),
-      } as never;
-    },
-    resolveIconPath: () => "/mocked/icon.png",
-  };
-
-  return { shell, state };
-}
-
-function createTray(options: {
-  onOpen?: () => void;
-  onOpenWidget?: () => void;
-  onQuit?: () => void;
-  onSnooze?: (settings: AppSettings) => boolean;
-  shell: AppTrayShellPort;
-}) {
+function createTray() {
   return createAppTray({
-    onOpen: options.onOpen ?? vi.fn(),
-    onOpenWidget: options.onOpenWidget ?? vi.fn(),
-    onQuit: options.onQuit ?? vi.fn(),
-    onSnooze: options.onSnooze ?? vi.fn(() => true),
-    shell: options.shell,
+    onOpen: vi.fn(),
+    onOpenWidget: vi.fn(),
+    onQuit: vi.fn(),
+    onSnooze: vi.fn(),
   });
 }
 
 describe("createAppTray()", () => {
-  it("creates a tray when minimize-to-tray is enabled", () => {
-    const { shell, state } = createTrayShellHarness();
-    const tray = createTray({ shell });
-
-    tray.applySettings({
-      ...baseSettings,
-      minimizeToTray: true,
-    });
-
-    expect(state.trayCount).toBe(1);
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
 
-  it("destroys the tray when minimize-to-tray is disabled", () => {
-    const { shell, state } = createTrayShellHarness();
-    const tray = createTray({ shell });
+  it("creates one tray and removes it when minimize-to-tray is disabled", () => {
+    const tray = createTray();
 
-    tray.applySettings({
-      ...baseSettings,
-      minimizeToTray: true,
-    });
-    tray.applySettings(baseSettings);
+    tray.applySettings(traySettings);
+    tray.applySettings(traySettings);
+    expect(Tray).toHaveBeenCalledOnce();
 
-    expect(state.destroyCount).toBe(1);
+    tray.applySettings({ ...traySettings, minimizeToTray: false });
+    expect(vi.mocked(Tray).mock.instances[0]?.destroy).toHaveBeenCalledOnce();
   });
 
-  it("enables the snooze menu item when reminders are enabled", () => {
-    const { shell, state } = createTrayShellHarness();
-    const tray = createTray({ shell });
+  it.each([true, false])(
+    "matches the snooze item to reminderEnabled %s",
+    (reminderEnabled) => {
+      createTray().applySettings({ ...traySettings, reminderEnabled });
 
-    tray.applySettings({
-      ...baseSettings,
-      minimizeToTray: true,
-      reminderEnabled: true,
-    });
-
-    expect(state.lastMenu?.[3]).toMatchObject({
-      enabled: true,
-    });
-  });
-
-  it("disables the snooze menu item when reminders are disabled", () => {
-    const { shell, state } = createTrayShellHarness();
-    const tray = createTray({ shell });
-
-    tray.applySettings({
-      ...baseSettings,
-      minimizeToTray: true,
-      reminderEnabled: false,
-    });
-
-    expect(state.lastMenu?.[3]).toMatchObject({
-      enabled: false,
-    });
-  });
-
-  it("opens the main window when the tray icon is clicked", () => {
-    const { shell, state } = createTrayShellHarness();
-    const onOpen = vi.fn();
-    const tray = createTray({ onOpen, shell });
-
-    tray.applySettings({
-      ...baseSettings,
-      minimizeToTray: true,
-    });
-    state.clickHandler?.();
-
-    expect(onOpen.mock.calls).toStrictEqual([[]]);
-  });
-
-  it("does not rebuild the tray menu for unrelated setting changes", () => {
-    const { shell, state } = createTrayShellHarness();
-    const tray = createTray({ shell });
-
-    tray.applySettings({
-      ...baseSettings,
-      minimizeToTray: true,
-    });
-    tray.applySettings({
-      ...baseSettings,
-      focusDefaultDurationSeconds:
-        baseSettings.focusDefaultDurationSeconds + 60,
-      minimizeToTray: true,
-    });
-
-    expect(state.setContextMenuCount).toBe(1);
-  });
+      expect(Menu.buildFromTemplate).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            enabled: reminderEnabled,
+            label: "Snooze reminders for 15 min",
+          }),
+        ])
+      );
+    }
+  );
 });

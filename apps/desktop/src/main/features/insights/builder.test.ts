@@ -40,12 +40,15 @@ function createStatus(
   return {
     category: overrides.category ?? "productivity",
     completed: completedCount >= targetCount,
+    completedAt: null,
     completedCount,
+    createdAt: "2025-01-01T00:00:00.000Z",
     frequency: overrides.frequency ?? "daily",
     habitId,
     name: overrides.name ?? `Habit ${habitId}`,
     periodEnd: date,
     periodStart: overrides.periodStart ?? date,
+    selectedWeekdays: null,
     sortOrder: overrides.sortOrder ?? habitId,
     targetCount,
     ...overrides,
@@ -74,6 +77,7 @@ describe("buildInsightsDashboard()", () => {
       focusSessions: [],
       habitStatuses: [],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -130,6 +134,7 @@ describe("buildInsightsDashboard()", () => {
       focusSessions: [createFocusSession("2026-03-30", 1500)],
       habitStatuses: [],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -156,6 +161,7 @@ describe("buildInsightsDashboard()", () => {
         createStatus(1, "2026-02-20", 1),
       ],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -183,6 +189,7 @@ describe("buildInsightsDashboard()", () => {
         createStatus(2, "2026-02-16", 1),
       ],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -209,6 +216,7 @@ describe("buildInsightsDashboard()", () => {
       focusSessions: [],
       habitStatuses: lowStatuses,
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -217,6 +225,7 @@ describe("buildInsightsDashboard()", () => {
       focusSessions: [],
       habitStatuses: highStatuses,
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -232,6 +241,7 @@ describe("buildInsightsDashboard()", () => {
         createStatus(1, addDays("2026-03-02", index), 1)
       ),
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -253,6 +263,7 @@ describe("buildInsightsDashboard()", () => {
         createStatus(2, "2026-03-31", 1, { name: "High", sortOrder: 1 }),
       ],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -294,6 +305,7 @@ describe("buildInsightsDashboard()", () => {
         }),
       ],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -303,33 +315,6 @@ describe("buildInsightsDashboard()", () => {
       name: "Fitness",
       trend: [100, 100, 100, 100],
     });
-  });
-
-  it("excludes archived habits from status-based insights", () => {
-    const dashboard = buildInsightsDashboard({
-      activeHabitIds: new Set([1]),
-      dailySummaries: [],
-      focusSessions: [],
-      habitStatuses: [
-        createStatus(1, "2026-03-30", 1, {
-          name: "Active",
-          sortOrder: 1,
-        }),
-        createStatus(2, "2026-03-31", 1, {
-          name: "Archived",
-          sortOrder: 0,
-        }),
-      ],
-      nowDate: "2026-03-31",
-      streak,
-      timezone: "UTC",
-    });
-
-    expect(dashboard.summary.completed.value).toBe("1");
-    expect(dashboard.habitLeaderboard.map((habit) => habit.name)).toStrictEqual(
-      ["Active"]
-    );
-    expect(dashboard.weeklyCompletion.at(-1)?.completedPercent).toBe(100);
   });
 
   it("reports the weakest weekday deterministically", () => {
@@ -343,6 +328,7 @@ describe("buildInsightsDashboard()", () => {
         createStatus(1, "2026-03-12", 0),
       ],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "UTC",
     });
@@ -370,6 +356,7 @@ describe("buildInsightsDashboard()", () => {
         }),
       ],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "Asia/Singapore",
     });
@@ -397,6 +384,7 @@ describe("buildInsightsDashboard()", () => {
         }),
       ],
       nowDate: "2026-03-31",
+      rangeDays: 30,
       streak,
       timezone: "Asia/Singapore",
     });

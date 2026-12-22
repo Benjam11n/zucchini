@@ -1,58 +1,58 @@
-import { m } from "framer-motion";
-
 import { TimelineDayRow } from "@/renderer/features/history/components/timeline-day-row/timeline-day-row";
-import { TimelineHeaderRow } from "@/renderer/features/history/components/timeline-header-row/timeline-header-row";
-import { staggerItemVariants } from "@/renderer/shared/animation/motion";
+import { formatDateKey } from "@/shared/domain/date-format";
 import type { HistorySummaryDay } from "@/shared/domain/history";
 
 interface HistoryTimelineContentProps {
-  selectedDateKey: string | null;
+  days: HistorySummaryDay[];
+  month: string;
+  selectedDate: string | undefined;
   todayDate: string;
-  visibleMonthDays: HistorySummaryDay[];
-  visibleMonthLabel: string;
-  selectHistoryDate: (dateKey: string) => void;
+  onSelectDate: (date: string) => void;
 }
 
 export function HistoryTimelineContent({
-  selectedDateKey,
-  selectHistoryDate,
+  days,
+  month,
+  onSelectDate,
+  selectedDate,
   todayDate,
-  visibleMonthDays,
-  visibleMonthLabel,
 }: HistoryTimelineContentProps) {
   return (
-    <m.section className="grid gap-5" variants={staggerItemVariants}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            {visibleMonthLabel}
-          </h2>
-          <span className="text-sm text-muted-foreground">
-            {visibleMonthDays.length} tracked days
-          </span>
-        </div>
+    <section className="grid gap-5">
+      <div className="flex items-baseline gap-3">
+        <h2 className="text-lg font-semibold tracking-tight text-foreground">
+          {formatDateKey(`${month}-01`, "monthYear")}
+        </h2>
+        <span className="text-sm text-muted-foreground">
+          {days.length} tracked days
+        </span>
       </div>
 
-      <div className="grid gap-3">
-        {visibleMonthDays.length > 0 ? (
-          <div className="overflow-hidden rounded-xl border border-border/70 bg-card/55 px-2">
-            <TimelineHeaderRow />
-            {visibleMonthDays.map((day) => (
-              <TimelineDayRow
-                day={day}
-                isSelected={selectedDateKey === day.date}
-                isToday={day.date === todayDate}
-                key={day.date}
-                onSelect={() => selectHistoryDate(day.date)}
-              />
-            ))}
+      {days.length > 0 ? (
+        <div className="overflow-hidden rounded-xl border border-border/70 bg-card/55 px-2">
+          <div className="grid grid-cols-[72px_1fr_72px_88px_72px_24px] items-center gap-3 border-b border-border/60 bg-muted/25 px-3 py-2 text-xs font-medium text-muted-foreground">
+            <span>Day</span>
+            <span>Date</span>
+            <span>Complete</span>
+            <span>Focus</span>
+            <span>Status</span>
+            <span className="text-right">Misses</span>
           </div>
-        ) : (
-          <div className="rounded-md border border-dashed border-border/60 bg-card/45 px-4 py-8 text-center text-sm text-muted-foreground">
-            No history for this month.
-          </div>
-        )}
-      </div>
-    </m.section>
+          {days.map((day) => (
+            <TimelineDayRow
+              day={day}
+              isSelected={selectedDate === day.date}
+              isToday={day.date === todayDate}
+              key={day.date}
+              onSelect={() => onSelectDate(day.date)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-md border border-dashed border-border/60 bg-card/45 px-4 py-8 text-center text-sm text-muted-foreground">
+          No history for this month.
+        </div>
+      )}
+    </section>
   );
 }

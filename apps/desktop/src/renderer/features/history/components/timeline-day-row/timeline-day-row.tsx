@@ -1,9 +1,9 @@
 import {
   formatFocusMinutes,
   getDailyCompletionPercent,
-  getDailyMissCount,
 } from "@/renderer/features/history/lib/history-timeline";
 import { HistoryStatusBadge } from "@/renderer/shared/components/app/history-status/history-status-badge/history-status-badge";
+import { getHistoryDailyCounts } from "@/renderer/shared/history/history-daily-counts";
 import { getActivityStatus } from "@/renderer/shared/history/history-summary";
 import { cn } from "@/renderer/shared/lib/class-names";
 import { formatDateKey } from "@/shared/domain/date-format";
@@ -24,7 +24,7 @@ export function TimelineDayRow({
 }: TimelineDayRowProps) {
   const percent = getDailyCompletionPercent(day);
   const status = getActivityStatus(day.summary, isToday);
-  const missedCount = getDailyMissCount(day);
+  const { completed, total } = getHistoryDailyCounts(day);
 
   return (
     <button
@@ -54,7 +54,7 @@ export function TimelineDayRow({
       />
       <div className="flex justify-end">
         <span className="min-w-5 rounded-md bg-muted px-1.5 py-0.5 text-center text-xs font-medium text-muted-foreground">
-          {missedCount}
+          {total - completed}
         </span>
       </div>
     </button>

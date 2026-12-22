@@ -41,10 +41,11 @@ function createStatus(
   return {
     category: overrides.category ?? "productivity",
     completed,
+    completedAt: null,
     completedCount:
       overrides.completedCount ??
       (completed ? (overrides.targetCount ?? 1) : 0),
-    ...(overrides.createdAt ? { createdAt: overrides.createdAt } : {}),
+    createdAt: overrides.createdAt ?? "2025-01-01T00:00:00.000Z",
     frequency: overrides.frequency ?? "daily",
     habitId,
     name: overrides.name ?? `Habit ${habitId}`,

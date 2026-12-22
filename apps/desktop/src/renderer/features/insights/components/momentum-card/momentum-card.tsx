@@ -8,11 +8,7 @@ import {
   CardTitle,
 } from "@/renderer/shared/components/ui/card";
 import { Sparkline } from "@/renderer/shared/components/ui/sparkline";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/renderer/shared/components/ui/tooltip";
+import { Tooltip } from "@/renderer/shared/components/ui/tooltip";
 import type { InsightsDashboard } from "@/shared/domain/insights";
 
 interface MomentumCardProps {
@@ -27,17 +23,18 @@ export function MomentumCard({ dashboard }: MomentumCardProps) {
           <CardTitle className="inline-flex items-center gap-2">
             <Activity className="size-4 text-primary" />
             Momentum
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Info
-                  aria-label="Momentum score details"
-                  className="size-3.5 text-muted-foreground"
-                />
-              </TooltipTrigger>
-              <TooltipContent className="max-w-72 leading-relaxed">
-                Momentum combines current completion rate, change vs the
-                previous period, and current streak.
-              </TooltipContent>
+            <Tooltip
+              content={
+                <>
+                  Momentum combines current completion rate, change vs the
+                  previous period, and current streak.
+                </>
+              }
+            >
+              <Info
+                aria-label="Momentum score details"
+                className="size-3.5 text-muted-foreground"
+              />
             </Tooltip>
           </CardTitle>
           <CardDescription>{dashboard.momentum.label}</CardDescription>
@@ -62,15 +59,12 @@ export function MomentumCard({ dashboard }: MomentumCardProps) {
           </div>
         </div>
         <div className="w-full text-primary">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <Sparkline points={dashboard.momentum.sparkline} />
-              </div>
-            </TooltipTrigger>
-            <TooltipContent>
-              Trend: {dashboard.momentum.sparkline.join("%, ")}%
-            </TooltipContent>
+          <Tooltip
+            content={<>Trend: {dashboard.momentum.sparkline.join("%, ")}%</>}
+          >
+            <div>
+              <Sparkline points={dashboard.momentum.sparkline} />
+            </div>
           </Tooltip>
         </div>
       </CardContent>

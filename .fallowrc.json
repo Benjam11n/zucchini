@@ -9,9 +9,7 @@
   "duplicates": {
     "ignore": [
       "apps/desktop/src/**/*.test.ts",
-      "apps/desktop/src/**/*.test.tsx",
-      "apps/desktop/src/main/ports/app-repository.ts",
-      "apps/desktop/src/main/infra/persistence/sqlite-app-repository.ts"
+      "apps/desktop/src/**/*.test.tsx"
     ]
   },
   "overrides": [
@@ -103,6 +101,10 @@
         "patterns": ["apps/desktop/src/renderer/features/today/**"]
       },
       {
+        "name": "desktop-renderer-feature-weekly-review",
+        "patterns": ["apps/desktop/src/renderer/features/weekly-review/**"]
+      },
+      {
         "name": "desktop-renderer-feature-wind-down",
         "patterns": ["apps/desktop/src/renderer/features/wind-down/**"]
       },
@@ -115,14 +117,14 @@
       },
       {
         "name": "desktop-shared-domain",
-        "patterns": ["apps/desktop/src/shared/domain/**"]
+        "patterns": [
+          "apps/desktop/src/shared/domain/**",
+          "apps/desktop/src/shared/read-models/**"
+        ]
       },
       {
-        "name": "desktop-shared-utils",
-        "patterns": [
-          "apps/desktop/src/shared/utils/**",
-          "apps/desktop/src/shared/types/**"
-        ]
+        "name": "desktop-shared-base",
+        "patterns": ["apps/desktop/src/shared/config/**"]
       }
     ],
     "rules": [
@@ -145,11 +147,12 @@
           "desktop-renderer-feature-insights",
           "desktop-renderer-feature-settings",
           "desktop-renderer-feature-today",
+          "desktop-renderer-feature-weekly-review",
           "desktop-renderer-feature-wind-down",
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -161,16 +164,17 @@
           "desktop-main-ports",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
         "from": "desktop-main-features",
         "allow": [
+          "desktop-main-persistence",
           "desktop-main-ports",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -180,7 +184,7 @@
           "desktop-main-features",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -189,7 +193,7 @@
           "desktop-main-ports",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -197,7 +201,7 @@
         "allow": [
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -205,7 +209,7 @@
         "allow": [
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -216,11 +220,12 @@
           "desktop-renderer-feature-insights",
           "desktop-renderer-feature-settings",
           "desktop-renderer-feature-today",
+          "desktop-renderer-feature-weekly-review",
           "desktop-renderer-feature-wind-down",
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -229,16 +234,17 @@
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
         "from": "desktop-renderer-feature-history",
         "allow": [
+          "desktop-renderer-feature-weekly-review",
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -247,7 +253,7 @@
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -256,7 +262,7 @@
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -265,7 +271,16 @@
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
+        ]
+      },
+      {
+        "from": "desktop-renderer-feature-weekly-review",
+        "allow": [
+          "desktop-renderer-shared",
+          "desktop-shared-contracts",
+          "desktop-shared-domain",
+          "desktop-shared-base"
         ]
       },
       {
@@ -274,7 +289,7 @@
           "desktop-renderer-shared",
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
@@ -282,19 +297,19 @@
         "allow": [
           "desktop-shared-contracts",
           "desktop-shared-domain",
-          "desktop-shared-utils"
+          "desktop-shared-base"
         ]
       },
       {
         "from": "desktop-shared-contracts",
-        "allow": ["desktop-shared-domain", "desktop-shared-utils"]
+        "allow": ["desktop-shared-domain", "desktop-shared-base"]
       },
       {
         "from": "desktop-shared-domain",
-        "allow": ["desktop-shared-utils"]
+        "allow": ["desktop-shared-base"]
       },
       {
-        "from": "desktop-shared-utils",
+        "from": "desktop-shared-base",
         "allow": []
       }
     ]

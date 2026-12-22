@@ -11,11 +11,11 @@ const WEEKDAYS: HabitWeekday[] = HABIT_WEEKDAY_DEFINITIONS.map(
 
 export function getHabitCadenceSummary(habit: Habit): string {
   if (habit.frequency === "weekly") {
-    return `${habit.targetCount ?? 1}x / week`;
+    return `${habit.targetCount}x / week`;
   }
 
   if (habit.frequency === "monthly") {
-    return `${habit.targetCount ?? 1}x / month`;
+    return `${habit.targetCount}x / month`;
   }
 
   const weekdays = habit.selectedWeekdays ?? WEEKDAYS;

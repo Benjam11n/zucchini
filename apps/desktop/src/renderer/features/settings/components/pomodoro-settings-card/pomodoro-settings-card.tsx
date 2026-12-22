@@ -1,75 +1,32 @@
 import { TimerReset } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
 import { SettingsCardHeader } from "@/renderer/features/settings/components/settings-card-header/settings-card-header";
-import type {
-  SettingsPageActions,
-  SettingsPageViewModel,
-} from "@/renderer/features/settings/settings.types";
+import type { SettingsCardProps } from "@/renderer/features/settings/settings.types";
 import { PomodoroSettingsFields } from "@/renderer/shared/components/app/pomodoro-settings/pomodoro-settings-fields/pomodoro-settings-fields";
 import { Card, CardContent } from "@/renderer/shared/components/ui/card";
 import type { FocusTimerShortcutStatus } from "@/shared/contracts/api/desktop-api";
-
-interface PomodoroSettingsCardProps {
-  fieldErrors: SettingsPageViewModel["fieldErrors"];
-  onChange: SettingsPageActions["settings"]["change"];
-  settings: SettingsPageViewModel["settings"];
-}
-
-let shortcutStatusSnapshot: FocusTimerShortcutStatus | null = null;
-const shortcutStatusListeners = new Set<() => void>();
-
-function emitShortcutStatusChange() {
-  for (const listener of shortcutStatusListeners) {
-    listener();
-  }
-}
-
-async function refreshShortcutStatus() {
-  try {
-    shortcutStatusSnapshot = await window.desktop.getFocusTimerShortcutStatus();
-  } catch {
-    shortcutStatusSnapshot = null;
-  }
-  emitShortcutStatusChange();
-}
-
-function subscribeToShortcutStatus(onChange: () => void): () => void {
-  shortcutStatusListeners.add(onChange);
-  void refreshShortcutStatus();
-  const unsubscribe = window.desktop.onFocusTimerShortcutStatusChanged(
-    (nextStatus) => {
-      shortcutStatusSnapshot = nextStatus;
-      emitShortcutStatusChange();
-    }
-  );
-
-  return () => {
-    shortcutStatusListeners.delete(onChange);
-    unsubscribe();
-  };
-}
-
-function getShortcutStatusSnapshot(): FocusTimerShortcutStatus | null {
-  return shortcutStatusSnapshot;
-}
 
 export function PomodoroSettingsCard({
   fieldErrors,
   onChange,
   settings,
-}: PomodoroSettingsCardProps) {
-  const shortcutStatus = useSyncExternalStore(
-    subscribeToShortcutStatus,
-    getShortcutStatusSnapshot,
-    getShortcutStatusSnapshot
-  );
+}: SettingsCardProps) {
+  const [shortcutStatus, setShortcutStatus] =
+    useState<FocusTimerShortcutStatus | null>(null);
 
-  const shortcutWarnings = shortcutStatus
-    ? [shortcutStatus.toggle, shortcutStatus.reset].filter(
-        (registration) => registration.errorMessage
-      )
-    : [];
+  useEffect(() => {
+    const load = async () => {
+      setShortcutStatus(await window.desktop.getFocusTimerShortcutStatus());
+    };
+
+    void load();
+    return window.desktop.onFocusTimerShortcutStatusChanged(setShortcutStatus);
+  }, []);
+
+  const shortcutWarnings = Object.values(shortcutStatus ?? {}).filter(
+    (registration) => registration.errorMessage
+  );
 
   return (
     <Card>

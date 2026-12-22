@@ -1,124 +1,93 @@
 import { Archive, Pencil } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 
-import { toChecklistHabit } from "@/renderer/features/wind-down/lib/wind-down-action-adapters";
 import { Button } from "@/renderer/shared/components/ui/button";
 import { ConfirmIconButton } from "@/renderer/shared/components/ui/confirm-icon-button";
-import {
-  HabitListEmptyState,
-  HabitListItem,
-  HabitListItemActions,
-  HabitListRows,
-} from "@/renderer/shared/components/ui/habit-list";
+import { HabitListEmptyState } from "@/renderer/shared/components/ui/habit-list";
+import { HabitListItem } from "@/renderer/shared/components/ui/habit-list-item";
 import { Input } from "@/renderer/shared/components/ui/input";
+import type { RunTodayCommand } from "@/shared/contracts/ipc/app-command-registry";
 import type { WindDownActionWithStatus } from "@/shared/domain/wind-down";
 
 interface WindDownActionRowsProps {
   actions: WindDownActionWithStatus[];
-  onDeleteAction: (actionId: number) => Promise<boolean>;
-  onRenameAction: (actionId: number, name: string) => Promise<boolean>;
-  onToggleAction: (actionId: number) => void;
+  onCommand: RunTodayCommand;
 }
 
 export function WindDownActionRows({
   actions,
-  onDeleteAction,
-  onRenameAction,
-  onToggleAction,
+  onCommand,
 }: WindDownActionRowsProps) {
   const [editingActionId, setEditingActionId] = useState<number | null>(null);
-  const [editingName, setEditingName] = useState("");
-  const activeEditingInput = useRef<HTMLInputElement | null>(null);
-  const handleEditingInputRef = useCallback((node: HTMLInputElement | null) => {
-    if (!node || node === activeEditingInput.current) {
-      return;
-    }
 
-    activeEditingInput.current = node;
-    node.focus();
-    node.select();
-  }, []);
-  const windDownChecklistHabits = useMemo(
-    () => actions.map(toChecklistHabit),
-    [actions]
-  );
-
-  const commitRenameAction = async (actionId: number) => {
-    const name = editingName.trim();
-
-    setEditingActionId(null);
-    if (!name) {
-      return;
-    }
-
-    const didRename = await onRenameAction(actionId, name);
-
-    if (!didRename) {
-      setEditingActionId(actionId);
-    }
-  };
-
-  if (windDownChecklistHabits.length === 0) {
+  if (actions.length === 0) {
     return <HabitListEmptyState>No wind down actions yet.</HabitListEmptyState>;
   }
 
-  return (
-    <HabitListRows>
-      {windDownChecklistHabits.map((action) => {
-        const isEditing = editingActionId === action.id;
+  const rename = (action: WindDownActionWithStatus, value: string) => {
+    const name = value.trim();
+    setEditingActionId(null);
+    if (name && name !== action.name) {
+      void onCommand({
+        payload: { actionId: action.id, name },
+        type: "windDown.renameAction",
+      });
+    }
+  };
 
-        return isEditing ? (
-          <div key={action.id} className="rounded-md px-3 py-2.5">
-            <Input
-              onBlur={() => void commitRenameAction(action.id)}
-              onChange={(event) => setEditingName(event.currentTarget.value)}
-              onKeyDown={async (event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  await commitRenameAction(action.id);
-                }
-              }}
-              ref={handleEditingInputRef}
-              value={editingName}
-            />
-          </div>
+  return (
+    <div className="grid gap-px">
+      {actions.map((action) =>
+        editingActionId === action.id ? (
+          <Input
+            aria-label={`Name of ${action.name}`}
+            autoFocus
+            defaultValue={action.name}
+            key={action.id}
+            onBlur={(event) => rename(action, event.currentTarget.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.currentTarget.blur();
+              }
+            }}
+          />
         ) : (
           <HabitListItem
+            habit={{ ...action, category: "productivity" }}
             key={action.id}
-            habit={action}
-            onToggle={onToggleAction}
+            onToggle={() =>
+              void onCommand({
+                payload: { actionId: action.id },
+                type: "windDown.toggleAction",
+              })
+            }
             trailingActions={
-              <HabitListItemActions>
+              <>
                 <Button
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setEditingActionId(action.id);
-                    setEditingName(action.name);
-                  }}
-                  size="icon-xs"
+                  aria-label={`Edit ${action.name}`}
+                  onClick={() => setEditingActionId(action.id)}
+                  size="icon-sm"
                   type="button"
                   variant="ghost"
                 >
                   <Pencil className="size-3.5" />
-                  <span className="sr-only">Edit {action.name}</span>
                 </Button>
                 <ConfirmIconButton
-                  confirmLabel={`Confirm delete ${action.name}`}
-                  icon={<Archive className="size-3.5" />}
-                  idleLabel={`Delete ${action.name}`}
-                  onConfirm={async () => {
-                    await onDeleteAction(action.id);
-                  }}
-                  resetKey={action.id}
-                  size="icon-xs"
-                  variant="destructive"
+                  icon={Archive}
+                  label={`Delete ${action.name}`}
+                  onConfirm={() =>
+                    void onCommand({
+                      payload: { actionId: action.id },
+                      type: "windDown.deleteAction",
+                    })
+                  }
                 />
-              </HabitListItemActions>
+              </>
             }
           />
-        );
-      })}
-    </HabitListRows>
+        )
+      )}
+    </div>
   );
 }

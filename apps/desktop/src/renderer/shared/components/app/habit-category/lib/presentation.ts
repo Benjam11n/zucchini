@@ -2,121 +2,52 @@ import type { LucideIcon } from "lucide-react";
 
 import { HABIT_CATEGORY_ICONS } from "@/renderer/shared/components/app/habit-category/lib/categories";
 import type { HabitCategory } from "@/shared/domain/habit";
-import { createDefaultHabitCategoryPreferences } from "@/shared/domain/settings";
+import type { HabitCategoryPreferences } from "@/shared/domain/settings";
 
-const DEFAULT_CATEGORY_PREFERENCES = createDefaultHabitCategoryPreferences();
-
-function getColorChannels(color: string): {
-  blue: number;
-  green: number;
-  luminance: number;
-  red: number;
-} {
-  const hex = color.replace("#", "");
-  const red = Number.parseInt(hex.slice(0, 2), 16);
-  const green = Number.parseInt(hex.slice(2, 4), 16);
-  const blue = Number.parseInt(hex.slice(4, 6), 16);
+function getColorChannels(color: string) {
+  const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((start) =>
+    Number.parseInt(color.slice(start, start + 2), 16)
+  );
 
   return {
-    blue,
-    green,
+    channels: [red, green, blue],
     luminance: (red * 299 + green * 587 + blue * 114) / 1000,
-    red,
   };
 }
 
-function getTextColorOnColor(backgroundColor: string): string {
-  const { luminance } = getColorChannels(backgroundColor);
-
-  return luminance >= 160 ? "#102000" : "#FFFFFF";
-}
-
-function darkenChannel(channel: number): string {
-  return Math.max(0, Math.round(channel * 0.45))
-    .toString(16)
-    .padStart(2, "0");
-}
-
-function getReadableAccentColor(color: string): string {
-  const { blue, green, luminance, red } = getColorChannels(color);
-
+/** Darkens light colors, which are hard to read as text. */
+export function getReadableAccentColor(color: string): string {
+  const { channels, luminance } = getColorChannels(color);
   if (luminance < 145) {
     return color;
   }
 
-  return `#${darkenChannel(red)}${darkenChannel(green)}${darkenChannel(blue)}`.toUpperCase();
-}
-
-export function getHabitCategoryLabel(
-  category: HabitCategory,
-  preferences = DEFAULT_CATEGORY_PREFERENCES
-): string {
-  return preferences[category].label;
-}
-
-export function getHabitCategoryColor(
-  category: HabitCategory,
-  preferences = DEFAULT_CATEGORY_PREFERENCES
-): string {
-  return preferences[category].color;
-}
-
-function getHabitCategoryIcon(
-  category: HabitCategory,
-  preferences = DEFAULT_CATEGORY_PREFERENCES
-): LucideIcon {
-  return HABIT_CATEGORY_ICONS[preferences[category].icon];
+  const darkened = channels.map((channel) =>
+    Math.round(channel * 0.45)
+      .toString(16)
+      .padStart(2, "0")
+  );
+  return `#${darkened.join("")}`.toUpperCase();
 }
 
 export function getHabitCategoryPresentation(
   category: HabitCategory,
-  preferences = DEFAULT_CATEGORY_PREFERENCES
+  preferences: HabitCategoryPreferences
 ): {
-  badgeStyle: {
-    backgroundColor: string;
-    borderColor: string;
-    color: string;
-  };
   accentTextColor: string;
   color: string;
   icon: LucideIcon;
   label: string;
-  panelStyle: {
-    backgroundColor: string;
-    borderColor: string;
-  };
-  progressStyle: {
-    backgroundColor: string;
-  };
-  ringTrackColor: string;
   selectedTextColor: string;
 } {
-  const color = getHabitCategoryColor(category, preferences);
-  const accentTextColor = getReadableAccentColor(color);
-  const selectedTextColor = getTextColorOnColor(color);
+  const { color, icon, label } = preferences[category];
 
   return {
-    accentTextColor,
-    badgeStyle: {
-      backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)`,
-      borderColor: `color-mix(in srgb, ${color} 28%, transparent)`,
-      color: accentTextColor,
-    },
+    accentTextColor: getReadableAccentColor(color),
     color,
-    icon: getHabitCategoryIcon(category, preferences),
-    label: getHabitCategoryLabel(category, preferences),
-    panelStyle: {
-      backgroundColor: `color-mix(in srgb, ${color} 6%, transparent)`,
-      borderColor: `color-mix(in srgb, ${color} 20%, transparent)`,
-    },
-    progressStyle: {
-      backgroundColor: color,
-    },
-    ringTrackColor: `color-mix(in srgb, ${color} 15%, transparent)`,
-    selectedTextColor,
+    icon: HABIT_CATEGORY_ICONS[icon],
+    label,
+    selectedTextColor:
+      getColorChannels(color).luminance >= 160 ? "#102000" : "#FFFFFF",
   };
-}
-
-export function getDefaultHabitCategoryPreferences() {
-  return DEFAULT_CATEGORY_PREFERENCES;
 }

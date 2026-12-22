@@ -1,21 +1,18 @@
 import { Activity, RefreshCw } from "lucide-react";
 
 import { RangeSelector } from "@/renderer/features/insights/components/range-selector/range-selector";
-import type {
-  InsightsPageActions,
-  InsightsPageViewModel,
-} from "@/renderer/features/insights/insights.types";
 import { Button } from "@/renderer/shared/components/ui/button";
 import { Card, CardContent } from "@/renderer/shared/components/ui/card";
+import type { InsightsRangeDays } from "@/shared/domain/insights";
 
 export function InsightsEmptyState({
   onRetryLoad,
   onSelectRangeDays,
   rangeDays,
 }: {
-  onRetryLoad: InsightsPageActions["insights"]["retryLoad"];
-  onSelectRangeDays: InsightsPageActions["insights"]["selectRangeDays"];
-  rangeDays: InsightsPageViewModel["rangeDays"];
+  onRetryLoad: () => void;
+  onSelectRangeDays: (rangeDays: InsightsRangeDays) => void;
+  rangeDays: InsightsRangeDays;
 }) {
   return (
     <Card className="border-dashed">
