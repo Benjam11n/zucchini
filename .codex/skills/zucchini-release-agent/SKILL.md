@@ -9,16 +9,11 @@ Use this skill only for the Zucchini repository.
 
 ## Workflow
 
-1. Read [references/release-workflow.md](./references/release-workflow.md) if you need the repo-specific release assumptions or versioning rules.
-2. Confirm the working tree is appropriate for release work. The release script expects:
-   - a clean git status
-   - the current branch to be `main`
-   - local `HEAD` to match `origin/main`
-   - `gh` to be installed and authenticated
-3. Choose the release channel:
+1. Confirm the [preconditions](./references/release-workflow.md#preconditions).
+2. Choose the release channel:
    - `prerelease`: create the next `-beta.N` release
    - `main`: publish the stable version for the current prerelease line
-4. Run the automation script from the repository root:
+3. Run the automation script from the repository root:
 
 ```bash
 node .codex/skills/zucchini-release-agent/scripts/create-release.mjs --channel prerelease
@@ -30,8 +25,8 @@ or:
 node .codex/skills/zucchini-release-agent/scripts/create-release.mjs --channel main
 ```
 
-5. Use `--version <semver>` when the default inferred version is not the version you want.
-6. Use `--dry-run` first if the user wants a preview instead of making changes.
+4. Use `--version <semver>` when the default inferred version is not the version you want.
+5. Use `--dry-run` first if the user wants a preview instead of making changes.
 
 ## Expected Behavior
 
@@ -40,7 +35,7 @@ The automation script should handle the full release flow:
 - compute or validate the target version
 - update `apps/desktop/package.json`
 - regenerate `CHANGELOG.md` with `apps/desktop/scripts/generate-changelog.mjs`
-- run `pnpm run format` after changelog generation
+- run `pnpm run format`, then `pnpm run check`
 - create `chore: release <version>`
 - create tag `v<version>`
 - push the release commit and tag to `origin`
@@ -51,12 +46,5 @@ The automation script should handle the full release flow:
 ## Guardrails
 
 - Do not release from a dirty tree unless the user explicitly asks to change the workflow.
-- Do not release from any branch other than `main`.
 - Do not bypass the script with ad hoc git and `gh` commands unless the script is broken and you explain why.
 - If the GitHub Actions run fails after push, stop, surface the failed run, and do not try to improvise around a broken release.
-- Keep the release title as `Zucchini <version>`.
-
-## Resources
-
-- Script: [scripts/create-release.mjs](./scripts/create-release.mjs)
-- Reference: [references/release-workflow.md](./references/release-workflow.md)

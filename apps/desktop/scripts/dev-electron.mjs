@@ -10,12 +10,9 @@ import { desktopDir, resolveElectronPath } from "./electron-launcher.mjs";
 const port = Number(process.env.ELECTRON_RENDERER_PORT ?? 5173);
 const devServerUrl = `http://127.0.0.1:${port}`;
 const requiredFiles = ["dist-electron/main.js", "dist-electron/preload.js"];
-const watchedDirectories = [
-  { directory: "dist-electron", files: new Set(["main.js", "preload.js"]) },
-];
+const watchedFiles = new Set(["main.js", "preload.js"]);
 const forcedShutdownTimeoutMs = 1500;
 const restartDebounceMs = 120;
-const childTreeGracePeriodMs = 1200;
 const waitRetryMs = 100;
 
 async function waitForFile(filePath) {
@@ -51,7 +48,6 @@ let restartTimer = null;
 let currentApp = null;
 let restartQueue = Promise.resolve();
 const expectedExits = new WeakSet();
-const watchers = [];
 let launchCount = 0;
 
 function killChildTreeByPid(pid, signal) {
@@ -169,35 +165,6 @@ function scheduleRestart() {
   }, restartDebounceMs);
 }
 
-function startWatchers() {
-  for (const { directory, files } of watchedDirectories) {
-    const watcher = watch(
-      join(desktopDir, directory),
-      { persistent: true },
-      (_eventType, filename) => {
-        if (typeof filename !== "string" || !files.has(filename)) {
-          return;
-        }
-
-        scheduleRestart();
-      }
-    );
-
-    watchers.push(watcher);
-  }
-}
-
-function killChildTree(signal) {
-  if (process.platform === "win32") {
-    return;
-  }
-
-  // Kill direct children as a final fallback in case normal shutdown leaves stragglers.
-  spawnSync("pkill", [`-${signal}`, "-P", String(process.pid)], {
-    stdio: "ignore",
-  });
-}
-
 async function shutdown(exitCode) {
   if (shuttingDown) {
     return;
@@ -209,19 +176,15 @@ async function shutdown(exitCode) {
     restartTimer = null;
   }
 
-  for (const watcher of watchers) {
-    watcher.close();
-  }
-
   await stopApp();
-  killChildTree("TERM");
-  await delay(childTreeGracePeriodMs);
-  killChildTree("KILL");
-
   process.exit(exitCode);
 }
 
-startWatchers();
+watch(join(desktopDir, "dist-electron"), (_eventType, filename) => {
+  if (watchedFiles.has(filename)) {
+    scheduleRestart();
+  }
+});
 cleanupStaleDevApps();
 startApp();
 
