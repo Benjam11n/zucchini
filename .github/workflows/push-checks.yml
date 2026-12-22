@@ -15,55 +15,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  fallow:
-    name: Fallow Analysis
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-      security-events: write
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          fetch-depth: 0
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-        with:
-          version: 10.27.0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Check dead code
-        uses: fallow-rs/fallow@78d3fa200bb9c467ab301581a550045875a4a0ce
-        with:
-          command: dead-code
-          format: sarif
-          production: true
-          comment: true
-          annotations: true
-          max-annotations: 50
-
-      - name: Check duplication
-        uses: fallow-rs/fallow@78d3fa200bb9c467ab301581a550045875a4a0ce
-        with:
-          command: dupes
-          format: json
-          production: true
-          comment: true
-          annotations: true
-          max-annotations: 50
-
   desktop-checks:
     name: Desktop Checks
     runs-on: ubuntu-latest
@@ -73,18 +24,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-        with:
-          version: 10.27.0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
-        with:
-          node-version: 24
-          cache: pnpm
+      - name: Set up Node.js and pnpm
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -97,6 +40,12 @@ jobs:
 
       - name: Lint repository
         run: pnpm run lint
+
+      - name: Check dead code
+        run: pnpm run fallow:dead-code
+
+      - name: Check duplication
+        run: pnpm run fallow:dupes
 
       - name: Typecheck desktop app
         run: pnpm --dir apps/desktop typecheck
@@ -115,18 +64,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-        with:
-          version: 10.27.0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
-        with:
-          node-version: 24
-          cache: pnpm
+      - name: Set up Node.js and pnpm
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

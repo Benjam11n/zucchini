@@ -1,0 +1,6 @@
+[tools]
+node = "24.15.0"
+
+[settings]
+# pnpm's version comes from "packageManager" in package.json.
+idiomatic_version_file_enable_tools = ["pnpm"]

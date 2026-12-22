@@ -22,9 +22,10 @@ Built with Electron, React, TypeScript, and SQLite.
 - `apps/desktop`: the Electron app
 - `apps/web`: the marketing and download site
 
-Requires Node 24.x and pnpm 10.27.0.
+Requires [mise](https://mise.jdx.dev), which installs the right Node and pnpm.
 
 ```bash
+mise trust && mise install
 pnpm install
 pnpm run dev:desktop
 ```

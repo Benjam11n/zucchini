@@ -1,11 +1,13 @@
 # Development
 
-Requires Node 24.x and pnpm 10.27.0. Run every command from the repository
+Requires [mise](https://mise.jdx.dev). It installs Node from `mise.toml` and pnpm
+from `packageManager` in `package.json`. Run every command from the repository
 root.
 
 ## Setup
 
 ```bash
+mise trust && mise install
 pnpm install
 pnpm run dev:desktop
 ```
