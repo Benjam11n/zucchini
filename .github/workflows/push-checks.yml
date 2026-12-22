@@ -45,7 +45,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Check dead code
-        uses: fallow-rs/fallow@71cefac7af05f17732482241c7671a401707cc9d
+        uses: fallow-rs/fallow@78d3fa200bb9c467ab301581a550045875a4a0ce
         with:
           command: dead-code
           format: sarif
@@ -55,7 +55,7 @@ jobs:
           max-annotations: 50
 
       - name: Check duplication
-        uses: fallow-rs/fallow@71cefac7af05f17732482241c7671a401707cc9d
+        uses: fallow-rs/fallow@78d3fa200bb9c467ab301581a550045875a4a0ce
         with:
           command: dupes
           format: json
