@@ -177,37 +177,6 @@ export function createDataManagementActions({
     return exportFolderPath;
   }
 
-  async function importBackup(onBeforeQuit: () => void): Promise<boolean> {
-    const { canceled, filePaths } = await dialog.showOpenDialog({
-      filters: [
-        {
-          extensions: ["db", "sqlite", "sqlite3"],
-          name: "Zucchini backups",
-        },
-      ],
-      properties: ["openFile"],
-      title: "Import Zucchini backup",
-    });
-
-    const [selectedBackupPath] = filePaths;
-
-    if (canceled || !selectedBackupPath) {
-      return false;
-    }
-
-    repository.validateDatabase(selectedBackupPath);
-    await repository.exportBackup(buildPreImportBackupPath());
-    repository.replaceDatabase(selectedBackupPath);
-
-    if (shouldRelaunchAfterDataChange) {
-      app.relaunch();
-    }
-
-    onBeforeQuit();
-    app.quit();
-    return true;
-  }
-
   async function chooseBackupForRestore(): Promise<BackupRestorePreview | null> {
     const { canceled, filePaths } = await dialog.showOpenDialog({
       buttonLabel: "Preview backup",
@@ -287,7 +256,6 @@ export function createDataManagementActions({
     exportBackup,
     exportCsvData,
     getLatestAutoBackupRestorePreview,
-    importBackup,
     openDataFolder,
     restoreBackup,
   };

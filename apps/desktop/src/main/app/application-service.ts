@@ -100,15 +100,12 @@ export class AppApplicationService implements ApplicationService {
         item.payload.selectedWeekdays
       ),
     "settings.update": (item) => this.updateSettings(item.payload),
-    "today.moveUnfinishedToTomorrow": () =>
-      this.today.moveUnfinishedHabitsToTomorrow(),
     "today.setDayStatus": (item) => this.today.setDayStatus(item.payload.kind),
     "today.toggleCarryover": (item) =>
       this.today.toggleHabitCarryover(
         item.payload.sourceDate,
         item.payload.habitId
       ),
-    "today.toggleSickDay": () => this.today.toggleSickDay(),
     "windDown.createAction": (item) =>
       this.today.createWindDownAction(item.payload.name),
     "windDown.deleteAction": (item) =>
@@ -128,10 +125,7 @@ export class AppApplicationService implements ApplicationService {
       this.focus.getFocusSessions(item.payload?.limit),
     "focusTimer.getState": () => this.focus.getPersistedFocusTimerState(),
     "habit.list": () => this.today.getHabits(),
-    "history.get": (item) => this.history.getHistory(item.payload?.limit),
     "history.getDay": (item) => this.history.getHistoryDay(item.payload.date),
-    "history.getYear": (item) =>
-      this.history.getHistoryForYear(item.payload.year),
     "history.summary": (item) =>
       this.history.getHistorySummary(item.payload?.limit),
     "history.summaryMonth": (item) =>

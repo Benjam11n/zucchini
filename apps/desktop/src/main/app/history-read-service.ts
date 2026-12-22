@@ -76,62 +76,6 @@ export class HistoryReadService {
     this.runtime = runtime;
   }
 
-  private buildTodayHistoryDay(
-    todayState: TodayState,
-    focusMinutesByDate: Map<string, number>
-  ): HistoryDay {
-    return buildHistoryDay(
-      buildTodayPreviewSummary(
-        todayState,
-        this.runtime.clock.now().toISOString()
-      ),
-      this.runtime.repository.history.getHabitsWithStatus(
-        this.runtime.clock.todayKey()
-      ),
-      focusMinutesByDate.get(todayState.date) ?? 0,
-      this.runtime.repository.history.getFocusQuotaGoalsWithStatus(
-        todayState.date
-      )
-    );
-  }
-
-  private buildSettledHistoryDay(
-    summary: DailySummary,
-    historicalHabitsByDate: Map<string, HabitWithStatus[]>,
-    focusMinutesByDate: Map<string, number>
-  ): HistoryDay {
-    return buildHistoryDay(
-      summary,
-      historicalHabitsByDate.get(summary.date) ?? [],
-      focusMinutesByDate.get(summary.date) ?? 0,
-      this.runtime.repository.history.getHistoricalFocusQuotaGoalsWithStatus(
-        summary.date
-      )
-    );
-  }
-
-  getHistory(limit?: number): HistoryDay[] {
-    return this.runtime.withSyncedRead("getHistory", () => {
-      const {
-        focusMinutesByDate,
-        historicalHabitsByDate,
-        settledSummaries,
-        todayState,
-      } = this.buildHistoryListContext(limit);
-
-      return [
-        this.buildTodayHistoryDay(todayState, focusMinutesByDate),
-        ...settledSummaries.map((summary) =>
-          this.buildSettledHistoryDay(
-            summary,
-            historicalHabitsByDate,
-            focusMinutesByDate
-          )
-        ),
-      ];
-    });
-  }
-
   getHistoryYears(): number[] {
     return this.runtime.withSyncedRead("getHistoryYears", () =>
       [
@@ -239,41 +183,6 @@ export class HistoryReadService {
         })
       ),
     ];
-  }
-
-  getHistoryForYear(year: number): HistoryDay[] {
-    return this.runtime.withSyncedRead("getHistoryForYear", () => {
-      const context = this.buildHistoryRangeContext(
-        `${year}-01-01`,
-        `${year}-12-31`
-      );
-
-      if (!context) {
-        return [];
-      }
-
-      const todayHistory = context.includeToday
-        ? [
-            this.buildTodayHistoryDay(
-              context.todayState,
-              context.focusMinutesByDate
-            ),
-          ]
-        : [];
-
-      return [
-        ...todayHistory,
-        ...context.settledSummaries
-          .toReversed()
-          .map((summary) =>
-            this.buildSettledHistoryDay(
-              summary,
-              context.historicalHabitsByDate,
-              context.focusMinutesByDate
-            )
-          ),
-      ];
-    });
   }
 
   getHistorySummaryForYear(year: number): HistorySummaryDay[] {
@@ -387,13 +296,8 @@ export class HistoryReadService {
 
   private buildHistoryListContext(limit?: number): HistoryListContext {
     const todayState = this.runtime.todayReadModel.getTodayState();
-    const settledHistoryLimit =
-      limit === undefined ? undefined : Math.max(limit - 1, 0);
-    const settledHistoryOptions =
-      limit === undefined ? { uncapped: true } : undefined;
     const settledSummaries = this.runtime.repository.history.getSettledHistory(
-      settledHistoryLimit,
-      settledHistoryOptions
+      limit === undefined ? undefined : Math.max(limit - 1, 0)
     );
     const oldestDate = settledSummaries.at(-1)?.date ?? todayState.date;
     const focusMinutesByDate = buildFocusMinutesByDate(

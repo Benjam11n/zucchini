@@ -13,16 +13,15 @@ import {
   latestVersionLabel,
   macDownloadUrl,
 } from "./constants";
-import { getCopyrightYear } from "./date";
 import PixelBlast from "./pixel-blast";
 
-const copyrightYear = getCopyrightYear(new Date());
+const copyrightYear = new Date().getFullYear();
 
 export default function App() {
   return (
     <div className="page-shell">
       <div aria-hidden="true" className="pixel-blast" role="presentation">
-        <PixelBlast className="pixel-blast-layer" style={{ opacity: 0.65 }} />
+        <PixelBlast />
         <div className="pixel-blast-noise" />
         <div className="pixel-blast-vignette" />
       </div>

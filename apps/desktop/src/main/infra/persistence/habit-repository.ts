@@ -33,21 +33,6 @@ export class SqliteHabitsRepository {
     this.client = client;
   }
 
-  countActiveHabits(): number {
-    return this.client.run("countActiveHabits", () => {
-      const row = this.client
-        .getDrizzle()
-        .select({
-          count: sql<number>`count(*)`,
-        })
-        .from(habits)
-        .where(eq(habits.isArchived, false))
-        .get();
-
-      return row?.count ?? 0;
-    });
-  }
-
   getHabits(): Habit[] {
     return this.client.run("getHabits", () =>
       this.client

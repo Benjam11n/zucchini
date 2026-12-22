@@ -74,7 +74,6 @@ function setDesktopApi(
       Promise.resolve("/tmp/zucchini-csv-export-20260330")
     ),
     getLatestAutoBackupRestorePreview: vi.fn(() => Promise.resolve(null)),
-    importBackup: vi.fn(() => Promise.resolve(true)),
     openAutoBackupFolder: vi.fn(() => Promise.resolve("/tmp/Backups")),
     openDataFolder: vi.fn(() =>
       Promise.resolve("/Users/test/Library/Application Support/Zucchini")

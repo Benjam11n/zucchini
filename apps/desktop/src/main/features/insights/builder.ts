@@ -608,7 +608,7 @@ function buildSmartInsights({
       body: `Completion rate is ${toSignedPercentLabel(currentRate - previousRate)} vs previous ${rangeDays} days.`,
       severity: currentRate >= previousRate ? "positive" : "warning",
       title:
-        currentRate >= previousRate
+        currentRate > previousRate
           ? "Consistency is improving."
           : "Consistency is slipping.",
     },
@@ -751,7 +751,6 @@ export function buildInsightsDashboard({
   });
 
   return {
-    generatedAtDate: nowDate,
     habitLeaderboard: buildHabitLeaderboard(
       activeHabitStatuses,
       currentStart,

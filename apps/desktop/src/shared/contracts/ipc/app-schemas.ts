@@ -23,12 +23,7 @@ import {
 const historyLimitSchema = z.number().int().min(1).max(366).optional();
 const historyYearSchema = z.number().int().min(1970).max(9999);
 const historyMonthSchema = z.number().int().min(1).max(12);
-export const focusSessionLimitSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(100)
-  .optional();
+const focusSessionLimitSchema = z.number().int().min(1).max(100).optional();
 export const focusTimerCycleIdSchema = z.string().trim().min(1).max(120);
 export const focusTimerInstanceIdSchema = z.string().trim().min(1).max(120);
 export const focusTimerLeaseTtlSchema = z.number().int().min(250).max(10_000);

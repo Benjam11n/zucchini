@@ -80,12 +80,7 @@ function createManagedHabit(overrides: Partial<Habit> = {}): Habit {
 function createWeeklyReview(
   overrides: Partial<WeeklyReview> = {}
 ): WeeklyReview {
-  const {
-    rescheduledDays = 0,
-    restDays = 0,
-    sickDays = 0,
-    ...rest
-  } = overrides;
+  const { restDays = 0, sickDays = 0, ...rest } = overrides;
 
   return {
     completedDays: 5,
@@ -97,10 +92,7 @@ function createWeeklyReview(
     habitHeatmapRows: [],
     habitMetrics: [],
     label: "Mar 2 - Mar 8",
-    longestCleanRun: 4,
-    missedDays: 1,
     mostMissedHabits: [],
-    rescheduledDays,
     restDays,
     sickDays,
     trackedDays: 7,
@@ -222,7 +214,6 @@ async function setupUseAppController({
     resizeFocusWidget: vi.fn((_width, _height) => Promise.resolve()),
     saveFocusTimerState: vi.fn((state) => Promise.resolve(state)),
     showFocusWidget: vi.fn(() => Promise.resolve()),
-    showMainWindow: vi.fn(() => Promise.resolve()),
     showNotification: vi.fn().mockResolvedValue(42),
     toggleHabit: vi.fn().mockResolvedValue(todayState),
     unarchiveHabit: vi.fn().mockResolvedValue(todayState),
@@ -505,10 +496,6 @@ describe("use app controller", () => {
         date: "2026-03-11",
       })
     );
-    habits.getHistory.mockResolvedValue([
-      createHistoryDay("2026-03-11"),
-      createHistoryDay("2026-03-10"),
-    ]);
 
     await act(async () => {
       vi.setSystemTime(new Date("2026-03-11T00:00:01"));
@@ -539,10 +526,6 @@ describe("use app controller", () => {
         date: "2026-03-11",
       })
     );
-    habits.getHistory.mockResolvedValue([
-      createHistoryDay("2026-03-11"),
-      createHistoryDay("2026-03-10"),
-    ]);
 
     await act(async () => {
       vi.setSystemTime(new Date("2026-03-11T09:00:00"));

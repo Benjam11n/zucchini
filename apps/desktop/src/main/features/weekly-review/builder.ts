@@ -102,7 +102,6 @@ function getDayPoint(
     label: formatDateKey(date, "shortDateWithDayLong", "en-US"),
     shortLabel: formatDateKey(date, "shortWeekday", "en-US"),
     status,
-    trackedHabitCount,
   };
 }
 
@@ -313,25 +312,6 @@ function getOpportunityCompletionRate(
   return toRate(completedOpportunities, totalOpportunities);
 }
 
-function getLongestCleanRun(dailySummaries: DailySummary[]): number {
-  let longest = 0;
-  let current = 0;
-
-  for (const summary of dailySummaries.toSorted((left, right) =>
-    left.date.localeCompare(right.date)
-  )) {
-    if (summary.allCompleted && !summary.freezeUsed && !summary.dayStatus) {
-      current += 1;
-      longest = Math.max(longest, current);
-      continue;
-    }
-
-    current = 0;
-  }
-
-  return longest;
-}
-
 function getFocusMinutes(focusSessions: FocusSession[]): number {
   return toFocusMinutes(
     focusSessions.reduce(
@@ -408,16 +388,6 @@ export function buildWeeklyReview({
   const restDays = summariesInWeek.filter(
     (summary) => summary.dayStatus === "rest"
   ).length;
-  const rescheduledDays = summariesInWeek.filter(
-    (summary) => summary.dayStatus === "rescheduled"
-  ).length;
-  const missedDays =
-    trackedDays -
-    completedDays -
-    freezeDays -
-    sickDays -
-    restDays -
-    rescheduledDays;
   const habitMetrics = buildHabitMetrics(statusesInWeek);
 
   return {
@@ -430,10 +400,7 @@ export function buildWeeklyReview({
     habitHeatmapRows: buildHabitHeatmapRows(statusesInWeek, weekDates),
     habitMetrics,
     label: getWeekLabel(weekStart, weekEnd),
-    longestCleanRun: getLongestCleanRun(summariesInWeek),
-    missedDays,
     mostMissedHabits: getMostMissedHabits(habitMetrics),
-    rescheduledDays,
     restDays,
     sickDays,
     trackedDays,
@@ -458,8 +425,6 @@ function toTrendPoint(review: WeeklyReview): WeeklyReviewTrendPoint {
     focusMinutes: review.focusMinutes,
     freezeDays: review.freezeDays,
     label: review.label,
-    missedDays: review.missedDays,
-    rescheduledDays: review.rescheduledDays,
     restDays: review.restDays,
     sickDays: review.sickDays,
     weekEnd: review.weekEnd,

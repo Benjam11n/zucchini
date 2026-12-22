@@ -104,7 +104,6 @@ export interface DesktopApi {
   getDesktopNotificationStatus: () => Promise<DesktopNotificationStatus>;
   getFocusTimerShortcutStatus: () => Promise<FocusTimerShortcutStatus>;
   getLatestAutoBackupRestorePreview: () => Promise<BackupRestorePreview | null>;
-  importBackup: () => Promise<boolean>;
   onFocusTimerActionRequested: (
     listener: (request: FocusTimerActionRequest) => void
   ) => () => void;
@@ -125,7 +124,6 @@ export interface DesktopApi {
   restoreBackup: (restoreId: string) => Promise<boolean>;
   resizeFocusWidget: (width: number, height: number) => Promise<void>;
   showFocusWidget: () => Promise<void>;
-  showMainWindow: () => Promise<void>;
   showNotification: (
     title: string,
     body: string,

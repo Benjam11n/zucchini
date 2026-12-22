@@ -173,7 +173,6 @@ function createOptimisticHabitStatusPatch(
 
   return {
     habit: getOptimisticHabitStatus(habit, kind),
-    habitStreaksStale: true,
   };
 }
 
@@ -415,9 +414,6 @@ export function createTodayActions({
     },
     handleOpenWindDown() {
       useUiStore.getState().setTab("windDown");
-    },
-    handleCloseWindDown() {
-      useUiStore.getState().setTab("today");
     },
     async handleToggleHabit(habitId: number) {
       await applyHabitStatusMutation({

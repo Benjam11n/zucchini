@@ -78,19 +78,9 @@ Generate local SQLite fixtures for manual smoke testing and larger local data
 loads:
 
 ```bash
-pnpm --dir apps/desktop testdata:generate -- --preset medium --overwrite
-pnpm --dir apps/desktop testdata:generate -- --preset stress --overwrite
+pnpm --dir apps/desktop testdata:generate --overwrite
+pnpm --dir apps/desktop testdata:generate --days 730 --output demo.db
 ```
 
-Generated databases are written to:
-
-- `src/test/fixtures/db/zucchini-medium.db`
-- `src/test/fixtures/db/zucchini-stress.db`
-
-These `.db` files are intentionally not committed to git. Regenerate them when
-needed, then import them through Zucchini's existing Settings > Backups & data
-flow.
-
-- Use `medium` for everyday smoke testing and normal-scale local checks.
-- Use `stress` when you want a much heavier history, review, and focus-session
-  dataset.
+The default output is `src/test/fixtures/db/zucchini-demo.db`. Generated `.db`
+files are not committed. Import them through Settings > Backups & data.

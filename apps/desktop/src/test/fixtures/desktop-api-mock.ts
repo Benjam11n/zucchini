@@ -23,17 +23,14 @@ const EMPTY_HABIT_STATUS_PATCH: HabitStatusPatch = {
     sortOrder: 0,
     targetCount: 1,
   },
-  habitStreaksStale: true,
 };
 
 export type MockDesktopApi = Record<keyof DesktopApi, MockFn> &
   Record<
-    | "getHistory"
     | "getHistoryDay"
     | "getHistorySummary"
     | "getHistorySummaryForMonth"
     | "getHistorySummaryForYear"
-    | "getHistoryForYear"
     | "getHistoryYears"
     | "getInsightsDashboard"
     | "getTodayState"
@@ -145,8 +142,6 @@ function createCommandHandlers(mock: MockDesktopApiInternals) {
     "settings.update": (
       command: Extract<AppCommand, { type: "settings.update" }>
     ) => getMock(mock, "updateSettings")(command.payload),
-    "today.moveUnfinishedToTomorrow": () =>
-      getMock(mock, "moveUnfinishedHabitsToTomorrow")(),
     "today.setDayStatus": (
       command: Extract<AppCommand, { type: "today.setDayStatus" }>
     ) => getMock(mock, "setDayStatus")(command.payload.kind),
@@ -157,7 +152,6 @@ function createCommandHandlers(mock: MockDesktopApiInternals) {
         command.payload.sourceDate,
         command.payload.habitId
       ),
-    "today.toggleSickDay": () => getMock(mock, "toggleSickDay")(),
     "windDown.createAction": (
       command: Extract<AppCommand, { type: "windDown.createAction" }>
     ) => getMock(mock, "createWindDownAction")(command.payload.name),
@@ -184,15 +178,8 @@ function createQueryHandlers(mock: MockDesktopApiInternals) {
     ) => getMock(mock, "getFocusSessions")(query.payload?.limit),
     "focusTimer.getState": () => getMock(mock, "getFocusTimerState")(),
     "habit.list": () => getMock(mock, "getHabits")(),
-    "history.get": (query: Extract<AppQuery, { type: "history.get" }>) =>
-      query.payload
-        ? getMock(mock, "getHistory")(query.payload.limit)
-        : getMock(mock, "getHistory")(),
     "history.getDay": (query: Extract<AppQuery, { type: "history.getDay" }>) =>
       getMock(mock, "getHistoryDay")(query.payload.date),
-    "history.getYear": (
-      query: Extract<AppQuery, { type: "history.getYear" }>
-    ) => getMock(mock, "getHistoryForYear")(query.payload.year),
     "history.summary": (
       query: Extract<AppQuery, { type: "history.summary" }>
     ) =>
@@ -270,7 +257,6 @@ function createMockDesktopApi(
     getTodayState: vi.fn().mockResolvedValue(null),
     getWeeklyReview: vi.fn().mockResolvedValue(null),
     getWeeklyReviewOverview: vi.fn().mockResolvedValue(null),
-    importBackup: vi.fn().mockResolvedValue(false),
     incrementHabitProgress: vi.fn().mockResolvedValue(EMPTY_HABIT_STATUS_PATCH),
     onFocusSessionRecorded: vi.fn(() => vi.fn()),
     onFocusTimerActionRequested: vi.fn(() => vi.fn()),
@@ -281,7 +267,6 @@ function createMockDesktopApi(
     openDataFolder: vi.fn().mockResolvedValue(""),
     pauseHabit: vi.fn().mockResolvedValue(null),
     query: vi.fn().mockResolvedValue(null),
-    moveUnfinishedHabitsToTomorrow: vi.fn().mockResolvedValue(null),
     recordFocusSession: vi.fn().mockResolvedValue(null),
     releaseFocusTimerLeadership: vi.fn().mockResolvedValue(null),
     restoreBackup: vi.fn().mockResolvedValue(true),
@@ -294,9 +279,7 @@ function createMockDesktopApi(
     setDayStatus: vi.fn().mockResolvedValue(null),
     toggleHabitCarryover: vi.fn().mockResolvedValue(null),
     showFocusWidget: vi.fn().mockResolvedValue(null),
-    showMainWindow: vi.fn().mockResolvedValue(null),
     showNotification: vi.fn().mockResolvedValue(null),
-    toggleSickDay: vi.fn().mockResolvedValue(null),
     toggleHabit: vi.fn().mockResolvedValue(EMPTY_HABIT_STATUS_PATCH),
     toggleWindDownAction: vi.fn().mockResolvedValue(null),
     unarchiveFocusQuotaGoal: vi.fn().mockResolvedValue(null),

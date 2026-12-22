@@ -1,4 +1,3 @@
-import { addDays } from "@/shared/domain/date-key";
 import type { DayStatusKind } from "@/shared/domain/day-status";
 import type { GoalFrequency } from "@/shared/domain/goal";
 import {
@@ -7,7 +6,6 @@ import {
   normalizeGoalFrequency,
 } from "@/shared/domain/goal";
 import {
-  isDailyHabit,
   normalizeHabitCategory,
   normalizeHabitFrequency,
   normalizeHabitTargetCount,
@@ -73,38 +71,6 @@ export class TodayCommandService {
     );
   }
 
-  moveUnfinishedHabitsToTomorrow(): TodayState {
-    return this.runtime.mutateTodayState(
-      "moveUnfinishedHabitsToTomorrow",
-      (today) => {
-        this.runtime.repository.history.ensureStatusRowsForDate(today);
-        const unfinishedDailyHabits = this.runtime.repository.history
-          .getHabitsWithStatus(today)
-          .filter((habit) => isDailyHabit(habit) && !habit.completed);
-
-        if (unfinishedDailyHabits.length === 0) {
-          return;
-        }
-
-        const nowIso = this.runtime.clock.now().toISOString();
-        this.runtime.repository.history.createHabitCarryovers(
-          today,
-          addDays(today, 1),
-          nowIso
-        );
-        this.runtime.repository.history.setDayStatus(
-          today,
-          "rescheduled",
-          nowIso
-        );
-      },
-      {
-        ensureStatusRowsForToday: true,
-        syncRollingState: true,
-      }
-    );
-  }
-
   toggleHabitCarryover(sourceDate: string, habitId: number): TodayState {
     return this.runtime.mutateTodayState(
       "toggleHabitCarryover",
@@ -113,30 +79,6 @@ export class TodayCommandService {
           today,
           sourceDate,
           habitId,
-          this.runtime.clock.now().toISOString()
-        );
-      },
-      {
-        ensureStatusRowsForToday: true,
-        syncRollingState: true,
-      }
-    );
-  }
-
-  toggleSickDay(): TodayState {
-    return this.runtime.mutateTodayState(
-      "toggleSickDay",
-      (today) => {
-        const currentDayStatus =
-          this.runtime.repository.history.getDayStatus(today);
-        if (currentDayStatus?.kind === "sick") {
-          this.runtime.repository.history.clearDayStatus(today);
-          return;
-        }
-
-        this.runtime.repository.history.setDayStatus(
-          today,
-          "sick",
           this.runtime.clock.now().toISOString()
         );
       },
@@ -351,17 +293,21 @@ export class TodayCommandService {
     selectedWeekdays: HabitWeekday[] | null
   ): TodayState {
     return this.runtime.inInitializedTransaction("updateHabitWeekdays", () => {
-      this.runtime.repository.history.removeStatusRowsForDate(
-        this.runtime.clock.todayKey(),
+      const today = this.runtime.clock.todayKey();
+      const previousProgress = this.runtime.repository.history.getHabitProgress(
+        today,
         habitId
       );
+      this.runtime.repository.history.removeStatusRowsForDate(today, habitId);
       this.runtime.repository.habits.updateHabitWeekdays(
         habitId,
         normalizeHabitWeekdays(selectedWeekdays)
       );
-      this.runtime.repository.history.ensureStatusRow(
-        this.runtime.clock.todayKey(),
-        habitId
+      this.runtime.repository.history.ensureStatusRow(today, habitId);
+      this.runtime.repository.history.setHabitProgress(
+        today,
+        habitId,
+        previousProgress
       );
       return this.runtime.rebuildCurrentTodayState();
     });

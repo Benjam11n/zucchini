@@ -24,19 +24,6 @@
       }
     },
     {
-      "label": "Test (Desktop Watch)",
-      "type": "shell",
-      "command": "pnpm --dir apps/desktop run test:watch",
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "clear": true
-      }
-    },
-    {
       "label": "Typecheck",
       "dependsOrder": "sequence",
       "dependsOn": ["Typecheck (Desktop)", "Typecheck (Web)"],
@@ -76,31 +63,8 @@
     },
     {
       "label": "Lint",
-      "dependsOrder": "sequence",
-      "dependsOn": ["Lint (Desktop)", "Lint (Web)"],
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "clear": true
-      }
-    },
-    {
-      "label": "Lint (Desktop)",
       "type": "shell",
-      "command": "pnpm run lint:desktop",
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "clear": true
-      }
-    },
-    {
-      "label": "Lint (Web)",
-      "type": "shell",
-      "command": "pnpm run lint:web",
+      "command": "pnpm run lint",
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -140,19 +104,6 @@
       "label": "React Doctor (Desktop)",
       "type": "shell",
       "command": "pnpm --dir apps/desktop run react-doctor",
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "clear": true
-      }
-    },
-    {
-      "label": "React Doctor (Web)",
-      "type": "shell",
-      "command": "pnpm run react-doctor:web",
       "options": {
         "cwd": "${workspaceFolder}"
       },

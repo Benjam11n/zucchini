@@ -14,7 +14,6 @@ export const APP_IPC_CHANNELS = {
   getDesktopNotificationStatus: "app:getDesktopNotificationStatus",
   getFocusTimerShortcutStatus: "app:getFocusTimerShortcutStatus",
   getLatestAutoBackupRestorePreview: "app:getLatestAutoBackupRestorePreview",
-  importBackup: "app:importBackup",
   openAutoBackupFolder: "app:openAutoBackupFolder",
   openDataFolder: "app:openDataFolder",
   query: "app:query",
@@ -22,7 +21,6 @@ export const APP_IPC_CHANNELS = {
   restoreBackup: "app:restoreBackup",
   resizeFocusWidget: "app:resizeFocusWidget",
   showFocusWidget: "app:showFocusWidget",
-  showMainWindow: "app:showMainWindow",
   showNotification: "app:showNotification",
   windDownNavigationRequested: "app:windDownNavigationRequested",
 } as const;

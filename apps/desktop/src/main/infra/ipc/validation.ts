@@ -20,7 +20,6 @@ import {
 import type { AppQuery } from "@/shared/contracts/ipc/app-query-registry";
 import {
   backupRestoreIdSchema,
-  focusSessionLimitSchema,
   focusTimerCycleIdSchema,
   focusTimerInstanceIdSchema,
   focusTimerLeaseTtlSchema,
@@ -29,24 +28,6 @@ import {
   notificationIconFilenameSchema,
   notificationTitleSchema,
 } from "@/shared/contracts/ipc/app-schemas";
-import type { CreateFocusSessionInput } from "@/shared/domain/focus-session";
-import type {
-  HabitCategory,
-  HabitFrequency,
-  HabitWeekday,
-} from "@/shared/domain/habit";
-import { createFocusSessionInputSchema } from "@/shared/domain/schemas/focus-session";
-import {
-  habitCategorySchema,
-  habitFrequencySchema,
-  habitIdSchema,
-  habitNameSchema,
-  habitTargetCountSchema,
-  habitWeekdaysSchema,
-  reorderHabitIdsSchema,
-} from "@/shared/domain/schemas/habit";
-import { appSettingsSchema } from "@/shared/domain/schemas/settings";
-import type { AppSettings } from "@/shared/domain/settings";
 
 export class IpcValidationError extends Error {
   readonly details: string[];
@@ -93,13 +74,6 @@ function parseEnvelopePayload<T>(
   return parseWithSchema(label, schema, value, ["payload"]);
 }
 
-export const validateHabitId = createValidator("habit id", habitIdSchema);
-
-export const validateFocusSessionLimit = createValidator(
-  "focus session limit",
-  focusSessionLimitSchema
-);
-
 export const validateFocusTimerCycleId = createValidator(
   "focus timer cycle id",
   focusTimerCycleIdSchema
@@ -125,36 +99,6 @@ export const validateFocusWidgetSize = createValidator(
   focusWidgetSizeSchema
 );
 
-export const validateHabitName = createValidator("habit name", habitNameSchema);
-
-export const validateHabitCategory = createValidator<HabitCategory>(
-  "habit category",
-  habitCategorySchema
-);
-
-export const validateHabitFrequency = createValidator<HabitFrequency>(
-  "habit frequency",
-  habitFrequencySchema
-);
-export const validateHabitTargetCount = createValidator(
-  "habit target count",
-  habitTargetCountSchema
-);
-export const validateHabitWeekdays = createValidator<HabitWeekday[]>(
-  "habit weekdays",
-  habitWeekdaysSchema
-);
-
-export const validateAppSettings = createValidator<AppSettings>(
-  "app settings",
-  appSettingsSchema
-);
-
-export const validateReorderHabitIds = createValidator(
-  "habit order",
-  reorderHabitIdsSchema
-);
-
 export const validateNotificationTitle = createValidator(
   "notification title",
   notificationTitleSchema
@@ -169,12 +113,6 @@ export const validateNotificationIconFilename = createValidator(
   "notification icon filename",
   notificationIconFilenameSchema
 );
-
-export const validateCreateFocusSessionInput =
-  createValidator<CreateFocusSessionInput>(
-    "focus session",
-    createFocusSessionInputSchema
-  );
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -226,16 +164,6 @@ export function validateAppCommand(value: unknown): AppCommand {
   );
   const commandType = envelope.type;
   const definition = appCommandRegistry[commandType];
-  if (definition.payloadSchema === null) {
-    if (envelope.hasPayload) {
-      throw new IpcValidationError("Invalid payload for app command.", [
-        "Command does not accept a payload.",
-      ]);
-    }
-
-    return { type: commandType } as AppCommand;
-  }
-
   if (!envelope.hasPayload) {
     throw new IpcValidationError("Invalid payload for app command.", [
       "Command payload is required.",

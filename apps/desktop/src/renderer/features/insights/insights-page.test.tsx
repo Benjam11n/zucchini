@@ -10,7 +10,6 @@ function createDashboard(
   overrides: Partial<InsightsDashboard> = {}
 ): InsightsDashboard {
   return {
-    generatedAtDate: "2026-04-01",
     habitLeaderboard: [
       {
         category: "productivity",

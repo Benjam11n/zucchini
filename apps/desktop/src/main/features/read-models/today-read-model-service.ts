@@ -69,7 +69,6 @@ export class TodayReadModelService {
         ? { categoryStreaks: todayState.categoryStreaks }
         : {}),
       habit,
-      habitStreaksStale: true,
     };
   }
 }

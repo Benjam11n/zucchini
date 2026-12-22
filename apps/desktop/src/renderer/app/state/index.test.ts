@@ -99,10 +99,7 @@ function createWeeklyReview(name: string): WeeklyReview {
       },
     ],
     label: "Mar 2 - Mar 8",
-    longestCleanRun: 1,
-    missedDays: 0,
     mostMissedHabits: [],
-    rescheduledDays: 0,
     restDays: 0,
     sickDays: 0,
     trackedDays: 1,
@@ -209,7 +206,6 @@ describe("app store actions", () => {
         sortOrder: 0,
         targetCount: 1,
       },
-      habitStreaksStale: true,
     } satisfies HabitStatusPatch);
 
     const desktopApi = installMockDesktopApi({
@@ -616,7 +612,6 @@ describe("app store actions", () => {
         sortOrder: 0,
         targetCount: 1,
       },
-      habitStreaksStale: true,
     });
 
     await togglePromise;
@@ -669,7 +664,6 @@ describe("app store actions", () => {
         completedCount: 1,
         targetCount: 1,
       },
-      habitStreaksStale: true,
     });
 
     await togglePromise;
@@ -714,7 +708,6 @@ describe("app store actions", () => {
         completedCount: 1,
         targetCount: 1,
       },
-      habitStreaksStale: true,
     });
     secondPatch.resolve({
       habit: {
@@ -723,7 +716,6 @@ describe("app store actions", () => {
         completedCount: 0,
         targetCount: 1,
       },
-      habitStreaksStale: true,
     });
 
     await Promise.all([firstToggle, secondToggle]);
@@ -760,7 +752,6 @@ describe("app store actions", () => {
         completedCount: 0,
         targetCount: 1,
       },
-      habitStreaksStale: true,
     });
     await secondToggle;
 
@@ -771,7 +762,6 @@ describe("app store actions", () => {
         completedCount: 1,
         targetCount: 1,
       },
-      habitStreaksStale: true,
     });
     await firstToggle;
 

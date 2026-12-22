@@ -483,15 +483,4 @@ describe("preload desktop API", () => {
     ).resolves.toBeTruthy();
     expect(invoke).toHaveBeenCalledWith("app:restoreBackup", "restore-1");
   });
-
-  it("invokes import backup through the preload bridge", async () => {
-    await loadPreloadModule();
-    invoke.mockResolvedValue({
-      data: true,
-      ok: true,
-    });
-
-    await expect(getDesktopApi().importBackup()).resolves.toBeTruthy();
-    expect(invoke).toHaveBeenCalledWith("app:importBackup");
-  });
 });

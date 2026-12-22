@@ -1,21 +1,51 @@
 import { FOCUS_TIMER_SHORTCUT_DEFAULTS } from "@/shared/domain/keyboard-shortcuts";
 import { createDefaultAppSettings } from "@/shared/domain/settings";
+import type { AppSettings } from "@/shared/domain/settings";
 
 import {
   IpcValidationError,
-  validateAppSettings,
-  validateCreateFocusSessionInput,
-  validateFocusSessionLimit,
-  validateHabitCategory,
-  validateHabitFrequency,
-  validateHabitId,
-  validateHabitName,
+  validateAppCommand,
   validateAppQuery,
-  validateHabitTargetCount,
-  validateHabitWeekdays,
   validateNotificationIconFilename,
-  validateReorderHabitIds,
 } from "./validation";
+
+function parseCommandPayload(type: string, payload: unknown) {
+  return (
+    validateAppCommand({ payload, type }) as {
+      payload: Record<string, unknown>;
+    }
+  ).payload;
+}
+
+const validateAppSettings = (value: unknown) =>
+  parseCommandPayload("settings.update", value) as unknown as AppSettings;
+const validateCreateFocusSessionInput = (value: unknown) =>
+  parseCommandPayload("focusSession.record", value);
+const validateFocusSessionLimit = (limit: unknown) =>
+  validateAppQuery({ payload: { limit }, type: "focusSession.list" });
+const validateHabitId = (habitId: unknown) =>
+  parseCommandPayload("habit.toggle", { habitId })["habitId"];
+const validateHabitName = (name: unknown) =>
+  parseCommandPayload("habit.rename", { habitId: 1, name })["name"];
+const validateHabitCategory = (category: unknown) =>
+  parseCommandPayload("habit.updateCategory", { category, habitId: 1 })[
+    "category"
+  ];
+const validateHabitFrequency = (frequency: unknown) =>
+  parseCommandPayload("habit.updateFrequency", { frequency, habitId: 1 })[
+    "frequency"
+  ];
+const validateHabitTargetCount = (targetCount: unknown) =>
+  parseCommandPayload("habit.updateTargetCount", { habitId: 1, targetCount })[
+    "targetCount"
+  ];
+const validateHabitWeekdays = (selectedWeekdays: unknown) =>
+  parseCommandPayload("habit.updateWeekdays", {
+    habitId: 1,
+    selectedWeekdays,
+  })["selectedWeekdays"];
+const validateReorderHabitIds = (habitIds: unknown) =>
+  parseCommandPayload("habit.reorder", { habitIds })["habitIds"];
 
 describe("ipc validation", () => {
   it("accepts valid app settings payloads", () => {

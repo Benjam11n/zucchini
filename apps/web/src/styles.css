@@ -52,11 +52,6 @@ body {
   z-index: 0;
 }
 
-.pixel-blast-layer {
-  position: absolute;
-  inset: 0;
-}
-
 .page-shell > :not(.pixel-blast) {
   position: relative;
   z-index: 1;

@@ -18,7 +18,7 @@
     "dist:desktop": "pnpm run build && electron-builder --config electron-builder.config.ts",
     "dist:release:win": "electron-builder --config electron-builder.config.ts --win nsis --publish always",
     "dist:release:mac": "electron-builder --config electron-builder.config.ts --mac dmg zip --publish always",
-    "testdata:generate": "electron -r tsx/cjs scripts/generate-test-data.ts",
+    "testdata:generate": "tsx scripts/generate-test-data.ts",
     "typecheck": "tsgo -p tsconfig.json --noEmit",
     "audit": "pnpm audit",
     "audit:ci": "pnpm audit --prod --audit-level high",

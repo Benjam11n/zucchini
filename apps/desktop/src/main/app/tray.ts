@@ -14,7 +14,6 @@ import type { AppSettings } from "@/shared/domain/settings";
 interface AppTrayController {
   applySettings: (settings: AppSettings) => void;
   destroy: () => void;
-  isEnabled: () => boolean;
 }
 
 interface CreateAppTrayOptions {
@@ -137,6 +136,5 @@ export function createAppTray({
   return {
     applySettings,
     destroy,
-    isEnabled: () => settings?.minimizeToTray ?? false,
   };
 }

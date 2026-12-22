@@ -68,7 +68,6 @@ export interface InsightsWeekdayRhythm {
 }
 
 export interface InsightsDashboard {
-  generatedAtDate: string;
   habitLeaderboard: InsightsHabitLeaderboardItem[];
   isEmpty: boolean;
   momentum: InsightsMomentum;

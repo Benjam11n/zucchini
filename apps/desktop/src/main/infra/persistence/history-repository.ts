@@ -5,7 +5,7 @@
  * build history views and settled-day summaries. Handles status row
  * creation, toggling, and date-range queries for weekly review data.
  */
-import { and, asc, desc, eq, gte, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 
 import {
   dailySummary,
@@ -14,6 +14,7 @@ import {
   focusSessions,
   habitCarryovers,
   habitPeriodStatus,
+  habits,
 } from "@/main/infra/db/schema";
 import type { SqliteDatabaseClient } from "@/main/infra/db/sqlite-client";
 import type { DayStatus, DayStatusKind } from "@/shared/domain/day-status";
@@ -43,12 +44,6 @@ import {
   mapHabitPeriodStatusSnapshot,
 } from "./mappers";
 import type { HabitPeriodStatusRow } from "./types";
-
-const DEFAULT_SETTLED_HISTORY_LIMIT = 365;
-
-export interface SettledHistoryOptions {
-  uncapped?: boolean;
-}
 
 type HabitPeriodStatusInsert = typeof habitPeriodStatus.$inferInsert;
 
@@ -437,7 +432,15 @@ export class SqliteHistoryRepository {
               and(
                 eq(habitPeriodStatus.frequency, "daily"),
                 eq(habitPeriodStatus.periodStart, sourceDate),
-                eq(habitPeriodStatus.completed, false)
+                eq(habitPeriodStatus.completed, false),
+                inArray(
+                  habitPeriodStatus.habitId,
+                  this.client
+                    .getDrizzle()
+                    .select({ id: habits.id })
+                    .from(habits)
+                    .where(eq(habits.isArchived, false))
+                )
               )
             )
         )
@@ -598,24 +601,14 @@ export class SqliteHistoryRepository {
     });
   }
 
-  getSettledHistory(
-    limit?: number,
-    options?: SettledHistoryOptions
-  ): DailySummary[] {
+  getSettledHistory(limit?: number): DailySummary[] {
     return this.client.run("getSettledHistory", () => {
-      const effectiveLimit =
-        options?.uncapped === true
-          ? undefined
-          : (limit ?? DEFAULT_SETTLED_HISTORY_LIMIT);
       const query = this.client
         .getDrizzle()
         .select()
         .from(dailySummary)
         .orderBy(desc(dailySummary.date));
-      const rows =
-        effectiveLimit === undefined
-          ? query.all()
-          : query.limit(effectiveLimit).all();
+      const rows = limit === undefined ? query.all() : query.limit(limit).all();
 
       return rows.map((row) => mapDailySummary(row));
     });

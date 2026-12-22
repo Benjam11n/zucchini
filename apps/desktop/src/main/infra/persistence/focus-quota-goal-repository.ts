@@ -15,16 +15,15 @@ export class SqliteFocusQuotaGoalRepository {
     this.client = client;
   }
 
-  getGoals(includeArchived = false): FocusQuotaGoal[] {
+  getGoals(): FocusQuotaGoal[] {
     return this.client.run("getFocusQuotaGoals", () => {
-      const query = this.client
+      const rows = this.client
         .getDrizzle()
         .select()
         .from(focusQuotaGoals)
-        .orderBy(asc(focusQuotaGoals.frequency), asc(focusQuotaGoals.id));
-      const rows = includeArchived
-        ? query.all()
-        : query.where(eq(focusQuotaGoals.isArchived, false)).all();
+        .where(eq(focusQuotaGoals.isArchived, false))
+        .orderBy(asc(focusQuotaGoals.frequency), asc(focusQuotaGoals.id))
+        .all();
 
       return rows.map((row) => ({
         archivedAt: row.archivedAt,

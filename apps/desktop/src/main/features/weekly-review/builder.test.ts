@@ -111,8 +111,6 @@ describe("buildWeeklyReview()", () => {
       endingStreak: review.endingStreak,
       focusMinutes: review.focusMinutes,
       freezeDays: review.freezeDays,
-      longestCleanRun: review.longestCleanRun,
-      missedDays: review.missedDays,
       trackedDays: review.trackedDays,
     }).toStrictEqual({
       completedDays: 7,
@@ -120,8 +118,6 @@ describe("buildWeeklyReview()", () => {
       endingStreak: 7,
       focusMinutes: 0,
       freezeDays: 0,
-      longestCleanRun: 7,
-      missedDays: 0,
       trackedDays: 7,
     });
     expect(
@@ -176,9 +172,7 @@ describe("buildWeeklyReview()", () => {
       completedDays: review.completedDays,
       freezeDay: review.dailyCadence[1],
       freezeDays: review.freezeDays,
-      longestCleanRun: review.longestCleanRun,
       missedDay: review.dailyCadence[2],
-      missedDays: review.missedDays,
     }).toMatchObject({
       completedDays: 1,
       freezeDay: {
@@ -186,12 +180,10 @@ describe("buildWeeklyReview()", () => {
         status: "freeze",
       },
       freezeDays: 1,
-      longestCleanRun: 1,
       missedDay: {
         completionRate: 0,
         status: "missed",
       },
-      missedDays: 1,
     });
   });
 

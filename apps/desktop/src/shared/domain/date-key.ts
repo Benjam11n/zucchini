@@ -87,7 +87,7 @@ export function addDays(dateKey: string, days: number): string {
   return shiftDateKey(dateKey, (date) => date.setDate(date.getDate() + days));
 }
 
-export function addMonths(dateKey: string, months: number): string {
+function addMonths(dateKey: string, months: number): string {
   return shiftDateKey(dateKey, (date) =>
     date.setMonth(date.getMonth() + months, 1)
   );

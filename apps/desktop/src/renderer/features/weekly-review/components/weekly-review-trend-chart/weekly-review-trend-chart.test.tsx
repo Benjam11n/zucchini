@@ -15,8 +15,6 @@ function createTrendPoint(
     focusMinutes: 37,
     freezeDays: 0,
     label: "Mar 2",
-    missedDays: 1,
-    rescheduledDays: 0,
     restDays: 2,
     sickDays: 0,
     weekEnd: "2026-03-08",

@@ -1,5 +1,5 @@
 import { AnimatePresence, LayoutGroup } from "framer-motion";
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 
 import type {
   Habit,
@@ -8,6 +8,7 @@ import type {
   HabitWeekday,
 } from "@/shared/domain/habit";
 
+import { ArchivedHabitUndo } from "../archived-habit-undo/archived-habit-undo";
 import type {
   HabitDragState,
   RecentArchivedHabit,
@@ -156,6 +157,7 @@ export function HabitManagementList({
   }
 
   const habitSections: ((typeof HABIT_FREQUENCY_SECTIONS)[number] & {
+    archivedHabit: RecentArchivedHabit | null;
     habits: typeof habits;
   })[] = [];
 
@@ -170,12 +172,15 @@ export function HabitManagementList({
       (habit) => habit.frequency === section.frequency
     );
 
-    if (
-      sectionHabits.length > 0 ||
+    const archivedHabit =
       recentArchivedHabit?.frequency === section.frequency
-    ) {
+        ? recentArchivedHabit
+        : null;
+
+    if (sectionHabits.length > 0 || archivedHabit) {
       habitSections.push({
         ...section,
+        archivedHabit,
         habits: sectionHabits,
       });
     }
@@ -233,57 +238,40 @@ export function HabitManagementList({
               </div>
               <AnimatePresence initial={false}>
                 {section.habits.map((habit, index) => (
-                  <HabitManagementListItem
-                    key={habit.id}
-                    dragState={dragState}
-                    expandedHabitId={expandedHabitId}
-                    habit={habit}
-                    index={index}
-                    onArchiveHabit={onArchiveHabit}
-                    onDragStateChange={onDragStateChange}
-                    onDrop={onDrop}
-                    onExpandedHabitChange={onExpandedHabitChange}
-                    onPauseHabit={onPauseHabit}
-                    onRenameHabit={onRenameHabit}
-                    onReorderHabits={handleSectionReorder}
-                    onResumeHabit={onResumeHabit}
-                    onUndoArchive={onUndoArchive}
-                    onUpdateHabitCategory={onUpdateHabitCategory}
-                    onUpdateHabitFrequency={onUpdateHabitFrequency}
-                    onUpdateHabitTargetCount={onUpdateHabitTargetCount}
-                    onUpdateHabitWeekdays={onUpdateHabitWeekdays}
-                    recentArchivedHabit={
-                      recentArchivedHabit?.frequency === section.frequency &&
-                      recentArchivedHabit.index === index
-                        ? recentArchivedHabit
-                        : null
-                    }
-                    sectionHabits={section.habits}
-                  />
+                  <Fragment key={habit.id}>
+                    {section.archivedHabit?.index === index ? (
+                      <ArchivedHabitUndo
+                        habitName={section.archivedHabit.habitName}
+                        onUndo={onUndoArchive}
+                      />
+                    ) : null}
+                    <HabitManagementListItem
+                      dragState={dragState}
+                      expandedHabitId={expandedHabitId}
+                      habit={habit}
+                      index={index}
+                      onArchiveHabit={onArchiveHabit}
+                      onDragStateChange={onDragStateChange}
+                      onDrop={onDrop}
+                      onExpandedHabitChange={onExpandedHabitChange}
+                      onPauseHabit={onPauseHabit}
+                      onRenameHabit={onRenameHabit}
+                      onReorderHabits={handleSectionReorder}
+                      onResumeHabit={onResumeHabit}
+                      onUpdateHabitCategory={onUpdateHabitCategory}
+                      onUpdateHabitFrequency={onUpdateHabitFrequency}
+                      onUpdateHabitTargetCount={onUpdateHabitTargetCount}
+                      onUpdateHabitWeekdays={onUpdateHabitWeekdays}
+                      sectionHabits={section.habits}
+                    />
+                  </Fragment>
                 ))}
-                {recentArchivedHabit?.frequency === section.frequency &&
-                recentArchivedHabit.index >= section.habits.length ? (
-                  <HabitManagementListItem
-                    key={`recent-archived-${recentArchivedHabit.habitId}`}
-                    dragState={dragState}
-                    expandedHabitId={expandedHabitId}
-                    habit={section.habits[0] ?? null}
-                    index={recentArchivedHabit.index}
-                    onArchiveHabit={onArchiveHabit}
-                    onDragStateChange={onDragStateChange}
-                    onDrop={onDrop}
-                    onExpandedHabitChange={onExpandedHabitChange}
-                    onPauseHabit={onPauseHabit}
-                    onRenameHabit={onRenameHabit}
-                    onReorderHabits={handleSectionReorder}
-                    onResumeHabit={onResumeHabit}
-                    onUndoArchive={onUndoArchive}
-                    onUpdateHabitCategory={onUpdateHabitCategory}
-                    onUpdateHabitFrequency={onUpdateHabitFrequency}
-                    onUpdateHabitTargetCount={onUpdateHabitTargetCount}
-                    onUpdateHabitWeekdays={onUpdateHabitWeekdays}
-                    recentArchivedHabit={recentArchivedHabit}
-                    sectionHabits={section.habits}
+                {section.archivedHabit &&
+                section.archivedHabit.index >= section.habits.length ? (
+                  <ArchivedHabitUndo
+                    key={`recent-archived-${section.archivedHabit.habitId}`}
+                    habitName={section.archivedHabit.habitName}
+                    onUndo={onUndoArchive}
                   />
                 ) : null}
               </AnimatePresence>

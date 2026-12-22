@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./apps/web/public/mascot/mascot-icon.jpeg" alt="Zucchini logo" width="120" />
+  <img src="./apps/desktop/public/mascot/mascot-icon.jpeg" alt="Zucchini logo" width="120" />
 </p>
 
 # Zucchini

@@ -107,7 +107,6 @@ function createService() {
     })),
     incrementHabitProgress: vi.fn(),
     initialize: vi.fn(),
-    moveUnfinishedHabitsToTomorrow: vi.fn(),
     pauseHabit: vi.fn(),
     recordFocusSession: vi.fn(),
     read: vi.fn(),
@@ -120,7 +119,6 @@ function createService() {
     saveWindDownRuntimeState: vi.fn(),
     setDayStatus: vi.fn(),
     toggleHabitCarryover: vi.fn(),
-    toggleSickDay: vi.fn(),
     toggleHabit: vi.fn(),
     toggleWindDownAction: vi.fn(),
     unarchiveFocusQuotaGoal: vi.fn(),
@@ -169,14 +167,12 @@ function createRegisterOptions(
     onExportBackup: vi.fn(() => Promise.resolve(null)),
     onExportCsvData: vi.fn(() => Promise.resolve(null)),
     onGetLatestAutoBackupRestorePreview: vi.fn(() => Promise.resolve(null)),
-    onImportBackup: vi.fn(() => Promise.resolve(false)),
     onOpenAutoBackupFolder: vi.fn(() => Promise.resolve("/tmp/Backups")),
     onOpenDataFolder: vi.fn(() => Promise.resolve("/tmp/zucchini")),
     onResizeFocusWidget: vi.fn(),
     onRestoreBackup: vi.fn(() => Promise.resolve(true)),
     onSettingsChanged: vi.fn(),
     onShowFocusWidget: vi.fn(),
-    onShowMainWindow: vi.fn(),
     service: createService(),
     ...overrides,
   };
@@ -266,7 +262,7 @@ describe("registerIpcHandlers()", () => {
     await expect(
       handler?.({} as IpcMainInvokeEvent, {
         payload: { limit: 14 },
-        type: "history.get",
+        type: "history.summary",
       })
     ).resolves.toStrictEqual({
       data: [],
@@ -274,31 +270,7 @@ describe("registerIpcHandlers()", () => {
     });
     expect(service.read).toHaveBeenCalledWith({
       payload: { limit: 14 },
-      type: "history.get",
-    });
-  });
-
-  it("routes validated habit queries through the command/query boundary", async () => {
-    resetHandlers();
-    const service = createService();
-    service.read.mockReturnValue([]);
-
-    registerIpcHandlers(createRegisterOptions({ service }));
-
-    const handler = handlers.get(APP_IPC_CHANNELS.query);
-
-    await expect(
-      handler?.({} as IpcMainInvokeEvent, {
-        payload: { limit: 14 },
-        type: "history.get",
-      })
-    ).resolves.toStrictEqual({
-      data: [],
-      ok: true,
-    });
-    expect(service.read).toHaveBeenCalledWith({
-      payload: { limit: 14 },
-      type: "history.get",
+      type: "history.summary",
     });
   });
 
@@ -758,24 +730,5 @@ describe("registerIpcHandlers()", () => {
       ok: true,
     });
     expect(onExportCsvData.mock.calls).toHaveLength(1);
-  });
-
-  it("routes the import backup action to the provided callback", async () => {
-    resetHandlers();
-    const onImportBackup = vi.fn(() => Promise.resolve(true));
-
-    registerIpcHandlers(
-      createRegisterOptions({
-        onImportBackup,
-      })
-    );
-
-    await expect(
-      handlers.get(APP_IPC_CHANNELS.importBackup)?.({} as IpcMainInvokeEvent)
-    ).resolves.toStrictEqual({
-      data: true,
-      ok: true,
-    });
-    expect(onImportBackup.mock.calls).toHaveLength(1);
   });
 });

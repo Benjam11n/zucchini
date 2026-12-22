@@ -22,7 +22,6 @@ export interface WeeklyReviewDayPoint {
   label: string;
   shortLabel: string;
   status: WeeklyReviewDayStatus;
-  trackedHabitCount: number;
 }
 
 export interface WeeklyReviewHabitMetric {
@@ -66,8 +65,6 @@ export interface WeeklyReviewTrendPoint {
   focusMinutes: number;
   freezeDays: number;
   label: string;
-  missedDays: number;
-  rescheduledDays: number;
   restDays: number;
   sickDays: number;
   weekEnd: string;
@@ -91,10 +88,7 @@ export interface WeeklyReview {
   habitHeatmapRows: WeeklyReviewHabitHeatmapRow[];
   habitMetrics: WeeklyReviewHabitMetric[];
   label: string;
-  longestCleanRun: number;
-  missedDays: number;
   mostMissedHabits: WeeklyReviewHabitMetric[];
-  rescheduledDays: number;
   restDays: number;
   sickDays: number;
   trackedDays: number;

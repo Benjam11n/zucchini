@@ -52,14 +52,8 @@ export const appQueryRegistry = {
   >(focusSessionListPayloadSchema),
   "focusTimer.getState": emptyQuery<PersistedFocusTimerState | null>(),
   "habit.list": emptyQuery<Habit[]>(),
-  "history.get": query<typeof optionalLimitPayloadSchema, HistoryDay[]>(
-    optionalLimitPayloadSchema
-  ),
   "history.getDay": query<typeof historyDayPayloadSchema, HistoryDay>(
     historyDayPayloadSchema
-  ),
-  "history.getYear": query<typeof historyYearPayloadSchema, HistoryDay[]>(
-    historyYearPayloadSchema
   ),
   "history.summary": query<
     typeof optionalLimitPayloadSchema,

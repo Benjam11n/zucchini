@@ -1,5 +1,5 @@
 import type { App } from "electron";
-import { BrowserWindow, powerMonitor } from "electron";
+import { powerMonitor } from "electron";
 
 import { shouldQuitWhenAllWindowsClosed } from "@/main/app/lifecycle";
 import {
@@ -52,11 +52,6 @@ export class ElectronLifecycleController {
 
   private registerAppLifecycleHooks(): void {
     this.options.app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
-        this.options.onActivate();
-        return;
-      }
-
       this.options.onActivate();
     });
 

@@ -115,7 +115,6 @@ const desktopApi: DesktopApi = {
     ),
   getLatestAutoBackupRestorePreview: () =>
     invokeDesktop(APP_IPC_CHANNELS.getLatestAutoBackupRestorePreview),
-  importBackup: () => invokeDesktop(APP_IPC_CHANNELS.importBackup),
   onFocusSessionRecorded: (listener) =>
     subscribeToChannel(APP_IPC_CHANNELS.focusSessionRecorded, listener),
   onFocusTimerActionRequested: (listener) =>
@@ -144,7 +143,6 @@ const desktopApi: DesktopApi = {
   restoreBackup: (restoreId: string) =>
     invokeDesktop(APP_IPC_CHANNELS.restoreBackup, restoreId),
   showFocusWidget: () => invokeDesktop(APP_IPC_CHANNELS.showFocusWidget),
-  showMainWindow: () => invokeDesktop(APP_IPC_CHANNELS.showMainWindow),
   showNotification: (title: string, body: string, iconFilename?: string) =>
     invokeDesktop(APP_IPC_CHANNELS.showNotification, title, body, iconFilename),
 };

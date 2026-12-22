@@ -55,14 +55,12 @@ interface RegisterIpcHandlersOptions {
     | BackupRestorePreview
     | null
     | Promise<BackupRestorePreview | null>;
-  onImportBackup: () => Promise<boolean>;
   onOpenAutoBackupFolder: () => Promise<string>;
   onOpenDataFolder: () => Promise<string>;
   focusTimerCoordinator: FocusTimerCoordinator;
   onResizeFocusWidget: (width: number, height: number) => void;
   onRestoreBackup: (restoreId: string) => Promise<boolean>;
   onShowFocusWidget: () => void;
-  onShowMainWindow: () => void;
   service: ApplicationService;
   onSettingsChanged: (settings: AppSettings) => void;
   onWindDownChanged?: (todayState: TodayState) => void;
@@ -100,13 +98,11 @@ export function registerIpcHandlers({
   onExportBackup,
   onExportCsvData,
   onGetLatestAutoBackupRestorePreview,
-  onImportBackup,
   onOpenAutoBackupFolder,
   onOpenDataFolder,
   onResizeFocusWidget,
   onRestoreBackup,
   onShowFocusWidget,
-  onShowMainWindow,
   service,
   onSettingsChanged,
   onWindDownChanged,
@@ -182,7 +178,6 @@ export function registerIpcHandlers({
       )
   );
   registerHandler(APP_IPC_CHANNELS.showFocusWidget, () => onShowFocusWidget());
-  registerHandler(APP_IPC_CHANNELS.showMainWindow, () => onShowMainWindow());
   registerHandler(APP_IPC_CHANNELS.clearData, () => onClearData());
   registerHandler(APP_IPC_CHANNELS.chooseBackupForRestore, () =>
     onChooseBackupForRestore()
@@ -196,7 +191,6 @@ export function registerIpcHandlers({
   registerHandler(APP_IPC_CHANNELS.openDataFolder, () => onOpenDataFolder());
   registerHandler(APP_IPC_CHANNELS.exportBackup, () => onExportBackup());
   registerHandler(APP_IPC_CHANNELS.exportCsvData, () => onExportCsvData());
-  registerHandler(APP_IPC_CHANNELS.importBackup, () => onImportBackup());
   registerHandler(APP_IPC_CHANNELS.restoreBackup, (restoreId: unknown) =>
     onRestoreBackup(validateBackupRestoreId(restoreId))
   );

@@ -36,22 +36,6 @@ interface MainProcessRuntimeOptions {
   shell: Shell;
 }
 
-interface ScreenshotDatabasePathOptions {
-  screenshotConfig: ReturnType<typeof getScreenshotModeConfig>;
-  screenshotMode: boolean;
-}
-
-export function resolveScreenshotDatabasePath({
-  screenshotConfig,
-  screenshotMode,
-}: ScreenshotDatabasePathOptions): string | null {
-  if (!screenshotMode) {
-    return null;
-  }
-
-  return screenshotConfig.databasePath;
-}
-
 export class MainProcessRuntime {
   private isQuitting = false;
   private trayEnabled = false;
@@ -112,14 +96,7 @@ export class MainProcessRuntime {
       const screenshotConfig = screenshotMode
         ? getScreenshotModeConfig()
         : null;
-      const screenshotDatabasePath = resolveScreenshotDatabasePath({
-        screenshotConfig: screenshotConfig ?? {
-          databasePath: null,
-          outputPath: null,
-          userDataPath: null,
-        },
-        screenshotMode,
-      });
+      const screenshotDatabasePath = screenshotConfig?.databasePath ?? null;
       const screenshotRepository = screenshotDatabasePath
         ? new SqliteAppRepository({
             databasePath: screenshotDatabasePath,
@@ -183,10 +160,6 @@ export class MainProcessRuntime {
         onExportCsvData: dataManagement.exportCsvData,
         onGetLatestAutoBackupRestorePreview:
           dataManagement.getLatestAutoBackupRestorePreview,
-        onImportBackup: () =>
-          dataManagement.importBackup(() => {
-            this.markQuitting();
-          }),
         onOpenAutoBackupFolder: autoBackup.openBackupFolder,
         onOpenDataFolder: dataManagement.openDataFolder,
         onResizeFocusWidget: (width, height) =>
@@ -200,7 +173,6 @@ export class MainProcessRuntime {
           void autoBackup.runIfDue(settings);
         },
         onShowFocusWidget: () => this.windowCoordinator.showFocusWidget(),
-        onShowMainWindow: () => this.windowCoordinator.showMainWindow(),
         onWindDownChanged: (todayState) => {
           appRuntime.reminders.schedule(todayState.settings);
         },

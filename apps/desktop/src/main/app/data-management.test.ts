@@ -170,7 +170,15 @@ describe("createDataManagementActions()", () => {
     const { actions, app, backupPath, onBeforeQuit, repository } =
       createMocks();
 
-    await expect(actions.importBackup(onBeforeQuit)).resolves.toBeTruthy();
+    const preview = await actions.chooseBackupForRestore();
+    if (!preview) {
+      throw new Error("Expected restore preview.");
+    }
+    repository.validateDatabase.mockClear();
+
+    await expect(
+      actions.restoreBackup(preview.restoreId, onBeforeQuit)
+    ).resolves.toBeTruthy();
 
     expectImportBackupReplacedDatabase({ backupPath, repository });
     const [validateCallOrder] =
@@ -344,41 +352,14 @@ describe("createDataManagementActions()", () => {
     expectNoRestartOrImport(mocks);
   });
 
-  it("quits without relaunching when import restart is delegated to the dev launcher", async () => {
-    const mocks = createMocks();
-    const actions = createActionsWithoutRelaunch(mocks);
-
-    await expect(
-      actions.importBackup(mocks.onBeforeQuit)
-    ).resolves.toBeTruthy();
-
-    expectImportBackupReplacedDatabase(mocks);
-    expectAppQuitWithoutRelaunch(mocks);
-  });
-
-  it("does not relaunch or replace the database when validation fails", async () => {
-    const mocks = createMocks();
-    mocks.repository.validateDatabase.mockImplementation(() => {
-      throw new Error("invalid backup");
-    });
-
-    await expect(
-      mocks.actions.importBackup(mocks.onBeforeQuit)
-    ).rejects.toThrow("invalid backup");
-
-    expectNoRestartOrImport(mocks);
-  });
-
-  it("returns false when the user cancels the open dialog", async () => {
+  it("returns null when the user cancels the open dialog", async () => {
     const mocks = createMocks();
     mocks.dialog.showOpenDialog.mockResolvedValue({
       canceled: true,
       filePaths: [],
     });
 
-    await expect(mocks.actions.importBackup(mocks.onBeforeQuit)).resolves.toBe(
-      false
-    );
+    await expect(mocks.actions.chooseBackupForRestore()).resolves.toBeNull();
 
     expect(mocks.repository.validateDatabase).not.toHaveBeenCalled();
     expectNoRestartOrImport(mocks);

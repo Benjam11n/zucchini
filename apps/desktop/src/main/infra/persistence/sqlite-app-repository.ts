@@ -22,10 +22,7 @@ export interface AppRepository {
   focusQuotaGoals: Public<SqliteFocusQuotaGoalRepository>;
   focusSessions: Public<SqliteFocusSessionRepository>;
   focusTimerState: Public<SqliteFocusTimerStateRepository>;
-  habits: Omit<
-    Public<SqliteHabitsRepository>,
-    "countActiveHabits" | "getHabitById"
-  >;
+  habits: Omit<Public<SqliteHabitsRepository>, "getHabitById">;
   history: Public<SqliteHistoryRepository>;
   reminderRuntimeState: Public<SqliteReminderRuntimeStateRepository>;
   settings: Omit<

@@ -1,1043 +1,88 @@
 import { AppApplicationService } from "@/main/app/application-service";
-import type { SettledHistoryOptions } from "@/main/infra/persistence/history-repository";
-import type { AppRepository } from "@/main/infra/persistence/sqlite-app-repository";
-import type { PersistedCategoryStreakState } from "@/shared/domain/category-streak";
-import type { DayStatus, DayStatusKind } from "@/shared/domain/day-status";
-import type {
-  CreateFocusSessionInput,
-  FocusSession,
-} from "@/shared/domain/focus-session";
-import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 import {
-  getFocusQuotaGoalPeriod,
-  isFocusQuotaGoalComplete,
-} from "@/shared/domain/goal";
-import type {
-  FocusQuotaGoal,
-  FocusQuotaGoalWithStatus,
-  GoalFrequency,
-} from "@/shared/domain/goal";
+  habitCarryovers,
+  habitPausePeriods,
+  habitPeriodStatus,
+  habits,
+} from "@/main/infra/db/schema";
+import { SqliteAppRepository } from "@/main/infra/persistence/sqlite-app-repository";
+import type { CreateFocusSessionInput } from "@/shared/domain/focus-session";
 import type {
   Habit,
   HabitCategory,
   HabitFrequency,
-  HabitPausePeriod,
-  HabitWeekday,
-  HabitWithStatus,
 } from "@/shared/domain/habit";
-import { isHabitActiveOnDate } from "@/shared/domain/habit";
 import { getHabitPeriod } from "@/shared/domain/habit-period";
-import type { HabitPeriodStatusSnapshot } from "@/shared/domain/habit-period-status-snapshot";
-import type { PersistedHabitStreakState } from "@/shared/domain/habit-streak";
-import type { ReminderRuntimeState } from "@/shared/domain/reminder-runtime-state";
-import { createDefaultAppSettings } from "@/shared/domain/settings";
-import type { AppSettings } from "@/shared/domain/settings";
 import type { DailySummary, StreakState } from "@/shared/domain/streak";
-import type {
-  WindDownAction,
-  WindDownActionWithStatus,
-} from "@/shared/domain/wind-down";
-import type { WindDownRuntimeState } from "@/shared/domain/wind-down-runtime-state";
 import { FakeClock } from "@/test/fixtures/fake-clock";
 
-const DEFAULT_SETTLED_HISTORY_LIMIT = 365;
+const DEFAULT_HABIT: Habit = {
+  category: "productivity",
+  createdAt: "2026-03-01T00:00:00.000Z",
+  frequency: "daily",
+  id: 1,
+  isArchived: false,
+  name: "Habit 1",
+  selectedWeekdays: null,
+  sortOrder: 0,
+  targetCount: 1,
+};
+const DEFAULT_STREAK: StreakState = {
+  availableFreezes: 1,
+  bestStreak: 5,
+  currentStreak: 3,
+  lastEvaluatedDate: "2026-03-05",
+};
 
-class FakeRepository implements AppRepository {
-  failTransactionForLabel: string | null = null;
-  habitRows: Habit[] = [
-    {
-      category: "productivity",
-      createdAt: "2026-03-01T00:00:00.000Z",
-      frequency: "daily",
-      id: 1,
-      isArchived: false,
-      name: "Habit 1",
-      selectedWeekdays: null,
-      sortOrder: 0,
-      targetCount: 1,
-    },
-  ];
-
-  statusByPeriod = new Map<
-    string,
-    {
-      end: string;
-      frequency: HabitFrequency;
-      start: string;
-      values: Map<number, number>;
-    }
-  >();
-  habitPausePeriods: HabitPausePeriod[] = [];
-  dailySummaries = new Map<string, DailySummary>();
-  dayStatuses = new Map<string, DayStatus>();
-  habitCarryovers = new Map<
-    string,
-    {
-      completed: boolean;
-      habitId: number;
-      sourceDate: string;
-      targetDate: string;
-    }
-  >();
-  streak: StreakState = {
-    availableFreezes: 1,
-    bestStreak: 5,
-    currentStreak: 3,
-    lastEvaluatedDate: "2026-03-05",
-  };
-  habitStreakStates = new Map<number, PersistedHabitStreakState>();
-  categoryStreakStates = new Map<string, PersistedCategoryStreakState>();
-  settingsState: AppSettings = {
-    ...createDefaultAppSettings("Asia/Singapore"),
-    launchAtLogin: false,
-    minimizeToTray: false,
-    resetFocusTimerShortcut: "Command+Shift+Backspace",
-    toggleFocusTimerShortcut: "Command+Shift+Space",
-  };
-  reminderRuntimeStateValue: ReminderRuntimeState = {
-    lastMidnightWarningSentAt: null,
-    lastMissedReminderSentAt: null,
-    lastReminderSentAt: null,
-    snoozedUntil: null,
-  };
-  windDownRuntimeStateValue: WindDownRuntimeState = {
-    lastReminderSentAt: null,
-  };
-  windDownActionRows: WindDownAction[] = [];
-  windDownCompletedActionIdsByDate = new Map<string, Set<number>>();
-  focusSessionRows: FocusSession[] = [];
-  focusQuotaGoalRows: FocusQuotaGoal[] = [];
-  focusTimerStateValue: PersistedFocusTimerState | null = null;
-
-  initializeSchema = (): void => {
-    void this.habitRows;
-  };
-  runInTransaction<A>(label: string, execute: () => A): A {
-    if (this.failTransactionForLabel === label) {
-      throw new Error(`transaction failed: ${label}`);
-    }
-
-    return execute();
-  }
-  seedDefaults = (): void => {
-    void this.habitRows;
-  };
-
-  get habits(): AppRepository["habits"] {
-    return {
-      archiveHabit: this.archiveHabit.bind(this),
-      getHabits: this.getHabits.bind(this),
-      getMaxSortOrder: this.getMaxSortOrder.bind(this),
-      getPausePeriods: () => this.habitPausePeriods,
-      getPausePeriodsForHabit: (habitId) =>
-        this.habitPausePeriods.filter((period) => period.habitId === habitId),
-      insertHabit: this.insertHabit.bind(this),
-      normalizeHabitOrder: this.normalizeHabitOrder.bind(this),
-      pauseHabit: this.pauseHabit.bind(this),
-      renameHabit: this.renameHabit.bind(this),
-      reorderHabits: this.reorderHabits.bind(this),
-      resumeHabit: this.resumeHabit.bind(this),
-      unarchiveHabit: this.unarchiveHabit.bind(this),
-      updateHabitCategory: this.updateHabitCategory.bind(this),
-      updateHabitFrequency: this.updateHabitFrequency.bind(this),
-      updateHabitTargetCount: this.updateHabitTargetCount.bind(this),
-      updateHabitWeekdays: this.updateHabitWeekdays.bind(this),
-    };
+/** The real repository on an in-memory database, plus seeding helpers. */
+class TestRepository extends SqliteAppRepository {
+  constructor() {
+    super({ databasePath: ":memory:" });
+    this.initializeSchema();
+    this.seedDefaults("Asia/Singapore");
+    this.saveHabit(DEFAULT_HABIT);
+    this.streaks.savePersistedStreakState(DEFAULT_STREAK);
   }
 
-  get history(): AppRepository["history"] {
-    return {
-      adjustHabitProgress: this.adjustHabitProgress.bind(this),
-      clearDayStatus: this.clearDayStatus.bind(this),
-      clearHabitCarryoversFromSourceDate:
-        this.clearHabitCarryoversFromSourceDate.bind(this),
-      createHabitCarryovers: this.createHabitCarryovers.bind(this),
-      ensureStatusRow: this.ensureStatusRow.bind(this),
-      ensureStatusRowsForDate: this.ensureStatusRowsForDate.bind(this),
-      getDailySummariesInRange: this.getDailySummariesInRange.bind(this),
-      getDayStatus: this.getDayStatus.bind(this),
-      getExistingCompletedAt: this.getExistingCompletedAt.bind(this),
-      getFirstTrackedDate: this.getFirstTrackedDate.bind(this),
-      getFocusQuotaGoalsWithStatus:
-        this.getFocusQuotaGoalsWithStatusForDate.bind(this),
-      getHabitCarryoversForDate: this.getHabitCarryoversForDate.bind(this),
-      getHabitPeriodStatusesEndingInRange:
-        this.getHabitPeriodStatusesEndingInRange.bind(this),
-      getHabitProgress: this.getHabitProgress.bind(this),
-      getHabitWithStatus: this.getHabitWithStatus.bind(this),
-      getHabitsWithStatus: this.getHabitsWithStatus.bind(this),
-      getHistoricalFocusQuotaGoalsWithStatus:
-        this.getHistoricalFocusQuotaGoalsWithStatus.bind(this),
-      getHistoricalHabitPeriodStatusesOverlappingRange:
-        this.getHistoricalHabitPeriodStatusesOverlappingRange.bind(this),
-      getLatestTrackedDate: this.getLatestTrackedDate.bind(this),
-      getSettledHistory: this.getSettledHistory.bind(this),
-      getSettledHistoryYears: this.getSettledHistoryYears.bind(this),
-      removeStatusRowsForDate: this.removeStatusRowsForDate.bind(this),
-      saveDailySummary: this.saveDailySummary.bind(this),
-      setDayStatus: this.setDayStatus.bind(this),
-      setHabitProgress: this.setHabitProgress.bind(this),
-      toggleHabit: this.toggleHabit.bind(this),
-      toggleHabitCarryover: this.toggleHabitCarryover.bind(this),
-    };
-  }
-
-  get focusQuotaGoals(): AppRepository["focusQuotaGoals"] {
-    return {
-      archiveGoal: this.archiveFocusQuotaGoal.bind(this),
-      getGoals: this.getFocusQuotaGoals.bind(this),
-      unarchiveGoal: this.unarchiveFocusQuotaGoal.bind(this),
-      upsertGoal: this.upsertFocusQuotaGoal.bind(this),
-    };
-  }
-
-  get focusSessions(): AppRepository["focusSessions"] {
-    return {
-      insertSession: this.saveFocusSession.bind(this),
-      listRecentSessions: this.getFocusSessions.bind(this),
-      listSessionsInRange: this.getFocusSessionsInRange.bind(this),
-    };
-  }
-
-  get focusTimerState(): AppRepository["focusTimerState"] {
-    return {
-      getState: this.getPersistedFocusTimerState.bind(this),
-      saveState: this.savePersistedFocusTimerState.bind(this),
-    };
-  }
-
-  get reminderRuntimeState(): AppRepository["reminderRuntimeState"] {
-    return {
-      getState: this.getReminderRuntimeState.bind(this),
-      saveState: this.saveReminderRuntimeState.bind(this),
-    };
-  }
-
-  get settings(): AppRepository["settings"] {
-    return {
-      getSettings: this.getSettings.bind(this),
-      saveSettings: this.saveSettings.bind(this),
-    };
-  }
-
-  get streaks(): AppRepository["streaks"] {
-    return {
-      getPersistedCategoryStreakStates:
-        this.getPersistedCategoryStreakStates.bind(this),
-      getPersistedHabitStreakStates:
-        this.getPersistedHabitStreakStates.bind(this),
-      getPersistedStreakState: this.getPersistedStreakState.bind(this),
-      savePersistedCategoryStreakStates:
-        this.savePersistedCategoryStreakStates.bind(this),
-      savePersistedHabitStreakStates:
-        this.savePersistedHabitStreakStates.bind(this),
-      savePersistedStreakState: this.savePersistedStreakState.bind(this),
-    };
-  }
-
-  get windDownActions(): AppRepository["windDownActions"] {
-    return {
-      createAction: this.createWindDownAction.bind(this),
-      deleteAction: this.deleteWindDownAction.bind(this),
-      ensureStatusRowsForDate: this.ensureWindDownStatusRowsForDate.bind(this),
-      getActions: this.getWindDownActions.bind(this),
-      getActionsWithStatus: this.getWindDownActionsWithStatus.bind(this),
-      renameAction: this.renameWindDownAction.bind(this),
-      toggleAction: this.toggleWindDownAction.bind(this),
-    };
-  }
-
-  get windDownRuntimeState(): AppRepository["windDownRuntimeState"] {
-    return {
-      getState: this.getWindDownRuntimeState.bind(this),
-      saveState: this.saveWindDownRuntimeState.bind(this),
-    };
-  }
-
-  getHabits(): Habit[] {
-    return this.habitRows
-      .filter((habit) => !habit.isArchived)
-      .toSorted((a, b) => a.sortOrder - b.sortOrder);
-  }
-
-  getPausePeriodsForHabit(habitId: number): HabitPausePeriod[] {
-    return this.habitPausePeriods.filter(
-      (period) => period.habitId === habitId
-    );
-  }
-
-  getFocusQuotaGoals(includeArchived = false): FocusQuotaGoal[] {
-    return this.focusQuotaGoalRows
-      .filter((goal) => includeArchived || !goal.isArchived)
-      .toSorted((left, right) => left.frequency.localeCompare(right.frequency));
-  }
-
-  getFocusQuotaGoalsWithStatusForDate(
-    date: string
-  ): FocusQuotaGoalWithStatus[] {
-    return this.buildFocusQuotaGoalsWithStatus(date);
-  }
-
-  getHistoricalFocusQuotaGoalsWithStatus(
-    date: string
-  ): FocusQuotaGoalWithStatus[] {
-    return this.buildFocusQuotaGoalsWithStatus(date);
-  }
-
-  getHabitsWithStatus(date: string): HabitWithStatus[] {
-    return this.getHabits()
-      .filter((habit) =>
-        isHabitActiveOnDate(
-          habit,
-          date,
-          undefined,
-          this.getPausePeriodsForHabit(habit.id)
-        )
-      )
-      .map((habit) => ({
-        ...habit,
-        completed:
-          (this.getStatusValues(date, habit.frequency).get(habit.id) ?? 0) >=
-          (habit.targetCount ?? 1),
-        completedCount:
-          this.getStatusValues(date, habit.frequency).get(habit.id) ?? 0,
-      }));
-  }
-
-  getHabitWithStatus(date: string, habitId: number): HabitWithStatus | null {
-    return (
-      this.history
-        .getHabitsWithStatus(date)
-        .find((habit) => habit.id === habitId) ?? null
-    );
-  }
-
-  getHistoricalHabitPeriodStatusesOverlappingRange(
-    start: string,
-    end: string
-  ): HabitPeriodStatusSnapshot[] {
-    return [...this.statusByPeriod.values()]
-      .filter((entry) => entry.start <= end && entry.end >= start)
-      .flatMap((entry) =>
-        [...entry.values.entries()].map(([habitId, completedCount]) => {
-          const habit = this.habitRows.find((item) => item.id === habitId);
-
-          if (!habit) {
-            throw new Error(`Unknown habit ${habitId}`);
-          }
-
-          return {
-            category: habit.category,
-            completed: completedCount >= (habit.targetCount ?? 1),
-            completedCount,
-            createdAt: habit.createdAt,
-            frequency: entry.frequency,
-            habitId,
-            name: habit.name,
-            periodEnd: entry.end,
-            periodStart: entry.start,
-            selectedWeekdays: habit.selectedWeekdays ?? null,
-            sortOrder: habit.sortOrder,
-            targetCount: habit.targetCount ?? 1,
-          };
-        })
-      );
-  }
-
-  getHabitProgress(date: string, habitId: number): number {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (
-      !habit ||
-      !isHabitActiveOnDate(
-        habit,
-        date,
-        undefined,
-        this.getPausePeriodsForHabit(habitId)
-      )
-    ) {
-      return 0;
-    }
-
-    return this.getStatusValues(date, habit.frequency).get(habitId) ?? 0;
-  }
-
-  getDayStatus(date: string): DayStatus | null {
-    return this.dayStatuses.get(date) ?? null;
-  }
-
-  getHabitCarryoversForDate(targetDate: string) {
-    return [...this.habitCarryovers.values()]
-      .filter((carryover) => carryover.targetDate === targetDate)
-      .map((carryover) => {
-        const habit = this.habitRows.find(
-          (item) => item.id === carryover.habitId
-        );
-        if (!habit) {
-          return null;
-        }
-
-        return {
-          ...habit,
-          completed: carryover.completed,
-          completedCount: carryover.completed ? (habit.targetCount ?? 1) : 0,
-          sourceDate: carryover.sourceDate,
-          targetDate: carryover.targetDate,
-        };
-      })
-      .filter((carryover) => carryover !== null);
-  }
-
-  ensureStatusRowsForDate(date: string): void {
-    const scheduledHabits = this.getHabits().filter((habit) =>
-      isHabitActiveOnDate(
-        habit,
-        date,
-        undefined,
-        this.getPausePeriodsForHabit(habit.id)
-      )
-    );
-
-    for (const habit of scheduledHabits) {
-      this.getStatusValues(date, habit.frequency).set(
-        habit.id,
-        this.getStatusValues(date, habit.frequency).get(habit.id) ?? 0
-      );
-    }
-  }
-
-  ensureStatusRow(date: string, habitId: number): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (
-      !habit ||
-      !isHabitActiveOnDate(
-        habit,
-        date,
-        undefined,
-        this.getPausePeriodsForHabit(habitId)
-      )
-    ) {
-      return;
-    }
-
-    this.getStatusValues(date, habit.frequency).set(habitId, 0);
-  }
-
-  removeStatusRowsForDate(date: string, habitId: number): void {
-    const dailyPeriod = getHabitPeriod("daily", date);
-    const weeklyPeriod = getHabitPeriod("weekly", date);
-    const monthlyPeriod = getHabitPeriod("monthly", date);
-    const periodKeys = [
-      FakeRepository.getPeriodKey("daily", dailyPeriod.start),
-      FakeRepository.getPeriodKey("weekly", weeklyPeriod.start),
-      FakeRepository.getPeriodKey("monthly", monthlyPeriod.start),
-    ];
-
-    for (const key of periodKeys) {
-      const entry = this.statusByPeriod.get(key);
-      if (!entry) {
-        continue;
-      }
-
-      entry.values.delete(habitId);
-      if (entry.values.size === 0) {
-        this.statusByPeriod.delete(key);
-      }
-    }
-  }
-
-  toggleHabit(date: string, habitId: number, _completedAt?: string): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (
-      !habit ||
-      !isHabitActiveOnDate(
-        habit,
-        date,
-        undefined,
-        this.getPausePeriodsForHabit(habitId)
-      )
-    ) {
-      return;
-    }
-
-    const values = this.getStatusValues(date, habit.frequency);
-    const current = values.get(habitId) ?? 0;
-    values.set(habitId, current > 0 ? 0 : (habit.targetCount ?? 1));
-  }
-
-  setHabitProgress(
-    date: string,
-    habitId: number,
-    completedCount: number
-  ): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (
-      !habit ||
-      !isHabitActiveOnDate(
-        habit,
-        date,
-        undefined,
-        this.getPausePeriodsForHabit(habitId)
-      )
-    ) {
-      return;
-    }
-
-    this.getStatusValues(date, habit.frequency).set(
-      habitId,
-      Math.max(0, Math.round(completedCount))
-    );
-  }
-
-  adjustHabitProgress(
-    date: string,
-    habitId: number,
-    delta: number,
-    _completedAt?: string
-  ): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (
-      !habit ||
-      !isHabitActiveOnDate(
-        habit,
-        date,
-        undefined,
-        this.getPausePeriodsForHabit(habitId)
-      )
-    ) {
-      return;
-    }
-
-    const values = this.getStatusValues(date, habit.frequency);
-    const current = values.get(habitId) ?? 0;
-    values.set(habitId, Math.max(0, current + delta));
-  }
-
-  getFocusSessions(limit?: number): FocusSession[] {
-    const sessions = [...this.focusSessionRows].toSorted((left, right) =>
-      right.completedAt.localeCompare(left.completedAt)
-    );
-
-    return limit === undefined ? sessions : sessions.slice(0, limit);
-  }
-
-  getFocusSessionsInRange(start: string, end: string): FocusSession[] {
-    return this.focusSessionRows
-      .filter(
-        (session) =>
-          session.completedDate >= start && session.completedDate <= end
-      )
-      .toSorted((left, right) =>
-        left.completedAt.localeCompare(right.completedAt)
-      );
-  }
-
-  saveFocusSession(input: CreateFocusSessionInput): FocusSession {
-    const focusSession = {
-      ...input,
-      id: this.focusSessionRows.length + 1,
-    };
-    this.focusSessionRows.unshift(focusSession);
-    return focusSession;
-  }
-
-  getPersistedFocusTimerState(): PersistedFocusTimerState | null {
-    return this.focusTimerStateValue;
-  }
-
-  savePersistedFocusTimerState(
-    state: PersistedFocusTimerState
-  ): PersistedFocusTimerState {
-    this.focusTimerStateValue = state;
-    return state;
-  }
-
-  getSettledHistory(
-    limit?: number,
-    options?: SettledHistoryOptions
-  ): DailySummary[] {
-    const history = [...this.dailySummaries.values()].toSorted((left, right) =>
-      right.date.localeCompare(left.date)
-    );
-    const effectiveLimit =
-      options?.uncapped === true
-        ? undefined
-        : (limit ?? DEFAULT_SETTLED_HISTORY_LIMIT);
-
-    return effectiveLimit === undefined
-      ? history
-      : history.slice(0, effectiveLimit);
-  }
-
-  getSettledHistoryYears(): number[] {
-    return [
-      ...new Set(
-        [...this.dailySummaries.values()].map((summary) =>
-          Number(summary.date.slice(0, 4))
-        )
-      ),
-    ].toSorted((left, right) => right - left);
-  }
-
-  getDailySummariesInRange(start: string, end: string): DailySummary[] {
-    return [...this.dailySummaries.values()]
-      .filter((summary) => summary.date >= start && summary.date <= end)
-      .toSorted((left, right) => left.date.localeCompare(right.date));
-  }
-
-  getHabitPeriodStatusesEndingInRange(
-    start: string,
-    end: string
-  ): HabitPeriodStatusSnapshot[] {
-    return [...this.statusByPeriod.values()]
-      .filter((entry) => entry.end >= start && entry.end <= end)
-      .flatMap((entry) =>
-        [...entry.values.entries()].map(([habitId, completedCount]) => {
-          const habit = this.habitRows.find((item) => item.id === habitId);
-
-          if (!habit) {
-            throw new Error(`Unknown habit ${habitId}`);
-          }
-
-          return {
-            category: habit.category,
-            completed: completedCount >= (habit.targetCount ?? 1),
-            completedCount,
-            frequency: entry.frequency,
-            habitId,
-            name: habit.name,
-            periodEnd: entry.end,
-            periodStart: entry.start,
-            selectedWeekdays: habit.selectedWeekdays ?? null,
-            sortOrder: habit.sortOrder,
-            targetCount: habit.targetCount ?? 1,
-          };
-        })
-      )
-      .toSorted((left, right) => {
-        if (left.periodEnd !== right.periodEnd) {
-          return left.periodEnd.localeCompare(right.periodEnd);
-        }
-
-        return left.sortOrder - right.sortOrder;
-      });
-  }
-
-  getPersistedStreakState(): StreakState {
-    return { ...this.streak };
-  }
-
-  savePersistedStreakState(state: StreakState): void {
-    this.streak = { ...state };
-  }
-
-  getPersistedHabitStreakStates(
-    habitIds: readonly number[]
-  ): PersistedHabitStreakState[] {
-    return habitIds.flatMap((habitId) => {
-      const state = this.habitStreakStates.get(habitId);
-      return state ? [{ ...state }] : [];
-    });
-  }
-
-  savePersistedHabitStreakStates(
-    states: readonly PersistedHabitStreakState[]
-  ): void {
-    for (const state of states) {
-      this.habitStreakStates.set(state.habitId, { ...state });
-    }
-  }
-
-  getPersistedCategoryStreakStates(): PersistedCategoryStreakState[] {
-    return [...this.categoryStreakStates.values()].map((state) => ({
-      ...state,
-    }));
-  }
-
-  savePersistedCategoryStreakStates(
-    states: readonly PersistedCategoryStreakState[]
-  ): void {
-    for (const state of states) {
-      this.categoryStreakStates.set(state.category, { ...state });
-    }
-  }
-
-  getReminderRuntimeState(): ReminderRuntimeState {
-    return { ...this.reminderRuntimeStateValue };
-  }
-
-  saveReminderRuntimeState(state: ReminderRuntimeState): void {
-    this.reminderRuntimeStateValue = { ...state };
-  }
-
-  getWindDownRuntimeState(): WindDownRuntimeState {
-    return { ...this.windDownRuntimeStateValue };
-  }
-
-  saveWindDownRuntimeState(state: WindDownRuntimeState): void {
-    this.windDownRuntimeStateValue = { ...state };
-  }
-
-  getSettings(): AppSettings {
-    return { ...this.settingsState };
-  }
-
-  saveSettings(settingsState: AppSettings): AppSettings {
-    this.settingsState = { ...settingsState };
-    return { ...this.settingsState };
-  }
-
-  updateAutoBackupLastRunAt(timestamp: string): void {
-    this.settingsState = {
-      ...this.settingsState,
-      autoBackupLastRunAt: timestamp,
-    };
-  }
-
-  getWindDownActions(): WindDownAction[] {
-    return this.windDownActionRows.toSorted((left, right) => {
-      if (left.sortOrder !== right.sortOrder) {
-        return left.sortOrder - right.sortOrder;
-      }
-
-      return left.id - right.id;
-    });
-  }
-
-  getWindDownActionsWithStatus(date: string): WindDownActionWithStatus[] {
-    const completedActionIds =
-      this.windDownCompletedActionIdsByDate.get(date) ?? new Set<number>();
-
-    return this.getWindDownActions().map((action) => ({
-      ...action,
-      completed: completedActionIds.has(action.id),
-      completedAt: completedActionIds.has(action.id)
-        ? `${date}T21:00:00.000Z`
+  saveHabit({ pausedAt, ...habit }: Habit): void {
+    const row = {
+      ...habit,
+      selectedWeekdays: habit.selectedWeekdays
+        ? JSON.stringify(habit.selectedWeekdays)
         : null,
-    }));
-  }
+    };
+    const db = this.client.getDrizzle();
+    db.insert(habits)
+      .values(row)
+      .onConflictDoUpdate({ set: row, target: habits.id })
+      .run();
 
-  ensureWindDownStatusRowsForDate(date: string): void {
-    if (!this.windDownCompletedActionIdsByDate.has(date)) {
-      this.windDownCompletedActionIdsByDate.set(date, new Set());
+    if (pausedAt) {
+      db.insert(habitPausePeriods)
+        .values({ habitId: habit.id, pausedAt })
+        .run();
     }
   }
 
-  createWindDownAction(name: string, createdAt: string): number {
-    const id = this.windDownActionRows.length + 1;
-    this.windDownActionRows.push({
-      createdAt,
-      id,
-      name,
-      sortOrder: this.windDownActionRows.length,
-    });
-    return id;
-  }
-
-  renameWindDownAction(actionId: number, name: string): void {
-    const action = this.windDownActionRows.find((item) => item.id === actionId);
-    if (action) {
-      action.name = name;
-    }
-  }
-
-  deleteWindDownAction(actionId: number): void {
-    this.windDownActionRows = this.windDownActionRows
-      .filter((action) => action.id !== actionId)
-      .map((action, index) => ({
-        ...action,
-        sortOrder: index,
-      }));
-
-    for (const completedActionIds of this.windDownCompletedActionIdsByDate.values()) {
-      completedActionIds.delete(actionId);
-    }
-  }
-
-  toggleWindDownAction(date: string, actionId: number): void {
-    const completedActionIds =
-      this.windDownCompletedActionIdsByDate.get(date) ?? new Set<number>();
-
-    if (completedActionIds.has(actionId)) {
-      completedActionIds.delete(actionId);
-    } else {
-      completedActionIds.add(actionId);
-    }
-
-    this.windDownCompletedActionIdsByDate.set(date, completedActionIds);
-  }
-
-  getFirstTrackedDate(): string | null {
-    const keys = new Set<string>([
-      ...[...this.statusByPeriod.values()].map((entry) => entry.start),
-      ...this.dailySummaries.keys(),
-      this.streak.lastEvaluatedDate ?? "",
-    ]);
-    const values = [...keys].filter(Boolean).toSorted();
-    return values[0] ?? null;
-  }
-
-  getLatestTrackedDate(): string | null {
-    const keys = new Set<string>([
-      ...[...this.statusByPeriod.values()].map((entry) => entry.end),
-      ...this.dailySummaries.keys(),
-      this.streak.lastEvaluatedDate ?? "",
-    ]);
-    const values = [...keys].filter(Boolean).toSorted();
-    return values.at(-1) ?? null;
-  }
-
-  getExistingCompletedAt(date: string): string | null {
-    return this.dailySummaries.get(date)?.completedAt ?? null;
-  }
-
-  setDayStatus(date: string, kind: DayStatusKind, createdAt: string): void {
-    this.dayStatuses.set(date, {
-      createdAt,
-      date,
-      kind,
-    });
-  }
-
-  createHabitCarryovers(sourceDate: string, targetDate: string): void {
-    const unfinishedDailyHabits = this.history
-      .getHabitsWithStatus(sourceDate)
-      .filter((habit) => habit.frequency === "daily" && !habit.completed);
-
-    for (const habit of unfinishedDailyHabits) {
-      this.habitCarryovers.set(`${sourceDate}:${targetDate}:${habit.id}`, {
-        completed: false,
-        habitId: habit.id,
-        sourceDate,
-        targetDate,
-      });
-    }
-  }
-
-  toggleHabitCarryover(
-    targetDate: string,
-    sourceDate: string,
-    habitId: number
-  ): void {
-    const key = `${sourceDate}:${targetDate}:${habitId}`;
-    const carryover = this.habitCarryovers.get(key);
-    if (carryover) {
-      carryover.completed = !carryover.completed;
-    }
-  }
-
-  clearHabitCarryoversFromSourceDate(sourceDate: string): void {
-    for (const key of this.habitCarryovers.keys()) {
-      if (key.startsWith(`${sourceDate}:`)) {
-        this.habitCarryovers.delete(key);
-      }
-    }
-  }
-
-  clearDayStatus(date: string): void {
-    this.dayStatuses.delete(date);
-  }
-
-  saveDailySummary(summary: DailySummary): void {
-    this.dailySummaries.set(summary.date, summary);
-  }
-
-  getMaxSortOrder(): number {
-    return Math.max(...this.getHabits().map((habit) => habit.sortOrder), -1);
-  }
-
-  insertHabit(
-    name: string,
-    category: HabitCategory,
-    frequency: HabitFrequency,
-    selectedWeekdays: HabitWeekday[] | null,
-    targetCount: number,
-    sortOrder: number,
-    createdAt: string
-  ): number {
-    const id = this.habitRows.length + 1;
-    this.habitRows.push({
-      category,
-      createdAt,
-      frequency,
-      id,
-      isArchived: false,
-      name,
-      selectedWeekdays,
-      sortOrder,
-      targetCount,
-    });
-    return id;
-  }
-
-  renameHabit(habitId: number, name: string): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (habit) {
-      habit.name = name;
-    }
-  }
-
-  updateHabitCategory(habitId: number, category: HabitCategory): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (habit) {
-      habit.category = category;
-    }
-  }
-
-  updateHabitFrequency(
-    habitId: number,
-    frequency: HabitFrequency,
-    targetCount: number
-  ): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (habit) {
-      habit.frequency = frequency;
-      habit.selectedWeekdays = null;
-      habit.targetCount = targetCount;
-    }
-  }
-
-  updateHabitTargetCount(habitId: number, targetCount: number): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (habit) {
-      habit.targetCount = targetCount;
-    }
-  }
-
-  updateHabitWeekdays(
-    habitId: number,
-    selectedWeekdays: HabitWeekday[] | null
-  ): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (habit) {
-      habit.selectedWeekdays = selectedWeekdays;
-    }
-  }
-
-  pauseHabit(habitId: number, pausedAt: string): void {
-    const habit = this.habitRows.find(
-      (item) => item.id === habitId && !item.isArchived
+  saveCarryover(carryover: {
+    completed: boolean;
+    habitId: number;
+    sourceDate: string;
+    targetDate: string;
+  }): void {
+    // Carryovers are read through their source day's status row.
+    this.setStatusForDate(
+      carryover.sourceDate,
+      new Map([[carryover.habitId, false]])
     );
-    if (!habit || habit.pausedAt) {
-      return;
-    }
-
-    habit.pausedAt = pausedAt;
-    this.habitPausePeriods.push({
-      habitId,
-      pausedAt,
-      resumedAt: null,
-    });
-  }
-
-  resumeHabit(habitId: number, resumedAt: string): void {
-    const habit = this.habitRows.find(
-      (item) => item.id === habitId && !item.isArchived
-    );
-    if (!habit || !habit.pausedAt) {
-      return;
-    }
-
-    const hasOpenPeriod = this.habitPausePeriods.some(
-      (period) => period.habitId === habitId && period.resumedAt === null
-    );
-    const { pausedAt } = habit;
-    habit.pausedAt = null;
-    if (hasOpenPeriod) {
-      this.habitPausePeriods = this.habitPausePeriods.map((period) =>
-        period.habitId === habitId && period.resumedAt === null
-          ? { ...period, resumedAt }
-          : period
-      );
-      return;
-    }
-
-    this.habitPausePeriods.push({
-      habitId,
-      pausedAt,
-      resumedAt,
-    });
-  }
-
-  upsertFocusQuotaGoal(
-    frequency: GoalFrequency,
-    targetMinutes: number,
-    createdAt: string
-  ): void {
-    const existing = this.focusQuotaGoalRows.find(
-      (goal) => goal.frequency === frequency && !goal.isArchived
-    );
-
-    if (existing) {
-      if (existing.targetMinutes === targetMinutes) {
-        return;
-      }
-
-      existing.archivedAt = createdAt;
-      existing.isArchived = true;
-    }
-
-    this.focusQuotaGoalRows.push({
-      archivedAt: null,
-      createdAt,
-      frequency,
-      id: this.focusQuotaGoalRows.length + 1,
-      isArchived: false,
-      targetMinutes,
-    });
-  }
-
-  archiveFocusQuotaGoal(goalId: number, archivedAt: string): void {
-    const goal = this.focusQuotaGoalRows.find((item) => item.id === goalId);
-    if (goal) {
-      goal.archivedAt = archivedAt;
-      goal.isArchived = true;
-    }
-  }
-
-  unarchiveFocusQuotaGoal(goalId: number, restoredAt: string): void {
-    const goal = this.focusQuotaGoalRows.find((item) => item.id === goalId);
-    if (!goal) {
-      return;
-    }
-
-    for (const candidate of this.focusQuotaGoalRows) {
-      if (candidate.frequency === goal.frequency && !candidate.isArchived) {
-        candidate.archivedAt = restoredAt;
-        candidate.isArchived = true;
-      }
-    }
-
-    goal.archivedAt = null;
-    goal.isArchived = false;
-  }
-
-  archiveHabit(habitId: number): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (habit) {
-      habit.isArchived = true;
-    }
-  }
-
-  unarchiveHabit(habitId: number): void {
-    const habit = this.habitRows.find((item) => item.id === habitId);
-    if (habit) {
-      habit.isArchived = false;
-    }
-  }
-
-  normalizeHabitOrder(): void {
-    for (const [index, habit] of this.getHabits().entries()) {
-      habit.sortOrder = index;
-    }
-  }
-
-  reorderHabits(habitIds: number[]): void {
-    for (const [index, habitId] of habitIds.entries()) {
-      const habit = this.habitRows.find((item) => item.id === habitId);
-      if (habit) {
-        habit.sortOrder = index;
-      }
-    }
+    this.client
+      .getDrizzle()
+      .insert(habitCarryovers)
+      .values({
+        ...carryover,
+        createdAt: `${carryover.sourceDate}T23:59:59.000Z`,
+      })
+      .run();
   }
 
   setStatusForDate(
@@ -1046,93 +91,66 @@ class FakeRepository implements AppRepository {
     frequency: HabitFrequency = "daily"
   ): void {
     const period = getHabitPeriod(frequency, date);
-    this.statusByPeriod.set(
-      FakeRepository.getPeriodKey(frequency, period.start),
-      {
-        end: period.end,
-        frequency,
-        start: period.start,
-        values: new Map(
-          [...values.entries()].map(([habitId, completed]) => [
-            habitId,
-            completed ? 1 : 0,
-          ])
-        ),
+
+    for (const [habitId, done] of values) {
+      const habit = this.client
+        .getDrizzle()
+        .select()
+        .from(habits)
+        .all()
+        .find((candidate) => candidate.id === habitId);
+      if (!habit) {
+        throw new Error(`Seed habit ${habitId} before its status.`);
       }
-    );
-  }
 
-  private getStatusValues(
-    date: string,
-    frequency: HabitFrequency
-  ): Map<number, number> {
-    const period = getHabitPeriod(frequency, date);
-    const key = FakeRepository.getPeriodKey(frequency, period.start);
-    const existing = this.statusByPeriod.get(key);
-
-    if (existing) {
-      return existing.values;
-    }
-
-    const values = new Map<number, number>();
-    this.statusByPeriod.set(key, {
-      end: period.end,
-      frequency,
-      start: period.start,
-      values,
-    });
-    return values;
-  }
-
-  private static getPeriodKey(
-    frequency: HabitFrequency,
-    periodStart: string
-  ): string {
-    return `${frequency}:${periodStart}`;
-  }
-
-  private buildFocusQuotaGoalsWithStatus(
-    date: string
-  ): FocusQuotaGoalWithStatus[] {
-    return this.focusQuotaGoalRows
-      .filter((goal) => {
-        const createdOn = goal.createdAt.slice(0, 10);
-        const archivedOn = goal.archivedAt?.slice(0, 10) ?? null;
-        return createdOn <= date && (archivedOn === null || archivedOn > date);
-      })
-      .toSorted((left, right) => left.frequency.localeCompare(right.frequency))
-      .map((goal) => {
-        const period = getFocusQuotaGoalPeriod(goal.frequency, date);
-        const completedMinutes = this.getFocusSessionsInRange(
-          period.start,
-          period.end
-        ).reduce(
-          (total, session) =>
-            total + Math.max(1, Math.round(session.durationSeconds / 60)),
-          0
-        );
-
-        return {
-          ...goal,
-          completed: isFocusQuotaGoalComplete(goal, completedMinutes),
-          completedMinutes,
-          kind: "focus-quota",
+      this.client
+        .getDrizzle()
+        .insert(habitPeriodStatus)
+        .values({
+          completed: done && habit.targetCount <= 1,
+          completedCount: done ? 1 : 0,
+          frequency,
+          habitCategory: habit.category,
+          habitCreatedAt: habit.createdAt,
+          habitId,
+          habitName: habit.name,
+          habitSelectedWeekdays: habit.selectedWeekdays,
+          habitSortOrder: habit.sortOrder,
+          habitTargetCount: habit.targetCount,
           periodEnd: period.end,
           periodStart: period.start,
-        };
-      });
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+  }
+
+  getDailySummary(date: string): DailySummary | undefined {
+    return this.history.getDailySummariesInRange(date, date)[0];
+  }
+
+  getHabitStreak(habitId: number) {
+    return this.streaks.getPersistedHabitStreakStates([habitId])[0];
+  }
+
+  getCategoryStreak(category: HabitCategory) {
+    return this.streaks
+      .getPersistedCategoryStreakStates()
+      .find((state) => state.category === category);
   }
 }
 
 describe("habitService rollover", () => {
   it("automatically carries unfinished habits once and uses a freeze when carryovers expire incomplete", () => {
-    const repository = new FakeRepository();
-    repository.habitStreakStates.set(1, {
-      bestStreak: 5,
-      currentStreak: 3,
-      habitId: 1,
-      lastEvaluatedDate: "2026-03-05",
-    });
+    const repository = new TestRepository();
+    repository.streaks.savePersistedHabitStreakStates([
+      {
+        bestStreak: 5,
+        currentStreak: 3,
+        habitId: 1,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
     repository.setStatusForDate("2026-03-06", new Map([[1, false]]));
     repository.setStatusForDate("2026-03-07", new Map([[1, false]]));
 
@@ -1143,7 +161,7 @@ describe("habitService rollover", () => {
 
     const todayState = service.read({ type: "today.get" });
 
-    expect(repository.dailySummaries.get("2026-03-06")).toStrictEqual({
+    expect(repository.getDailySummary("2026-03-06")).toStrictEqual({
       allCompleted: false,
       completedAt: null,
       date: "2026-03-06",
@@ -1152,7 +170,7 @@ describe("habitService rollover", () => {
       streakCountAfterDay: 3,
     });
 
-    expect(repository.dailySummaries.get("2026-03-07")).toStrictEqual({
+    expect(repository.getDailySummary("2026-03-07")).toStrictEqual({
       allCompleted: false,
       completedAt: null,
       date: "2026-03-07",
@@ -1187,7 +205,7 @@ describe("habitService rollover", () => {
       currentStreak: 3,
       lastEvaluatedDate: "2026-03-07",
     });
-    expect(repository.habitStreakStates.get(1)).toStrictEqual({
+    expect(repository.getHabitStreak(1)).toStrictEqual({
       bestStreak: 5,
       currentStreak: 3,
       habitId: 1,
@@ -1196,14 +214,14 @@ describe("habitService rollover", () => {
   });
 
   it("increments category streaks only when all daily habits in the category complete", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 3,
       currentStreak: 1,
       lastEvaluatedDate: "2026-03-05",
-    };
-    repository.habitRows.push({
+    });
+    repository.saveHabit({
       category: "fitness",
       createdAt: "2026-03-01T00:00:00.000Z",
       frequency: "daily",
@@ -1214,18 +232,22 @@ describe("habitService rollover", () => {
       sortOrder: 1,
       targetCount: 1,
     });
-    repository.categoryStreakStates.set("productivity", {
-      bestStreak: 3,
-      category: "productivity",
-      currentStreak: 1,
-      lastEvaluatedDate: "2026-03-05",
-    });
-    repository.categoryStreakStates.set("fitness", {
-      bestStreak: 2,
-      category: "fitness",
-      currentStreak: 2,
-      lastEvaluatedDate: "2026-03-05",
-    });
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 3,
+        category: "productivity",
+        currentStreak: 1,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 2,
+        category: "fitness",
+        currentStreak: 2,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
     repository.setStatusForDate(
       "2026-03-06",
       new Map([
@@ -1248,13 +270,13 @@ describe("habitService rollover", () => {
 
     service.read({ type: "today.get" });
 
-    expect(repository.categoryStreakStates.get("productivity")).toStrictEqual({
+    expect(repository.getCategoryStreak("productivity")).toStrictEqual({
       bestStreak: 3,
       category: "productivity",
       currentStreak: 2,
       lastEvaluatedDate: "2026-03-07",
     });
-    expect(repository.categoryStreakStates.get("fitness")).toStrictEqual({
+    expect(repository.getCategoryStreak("fitness")).toStrictEqual({
       bestStreak: 4,
       category: "fitness",
       currentStreak: 4,
@@ -1263,14 +285,14 @@ describe("habitService rollover", () => {
   });
 
   it("increments completed category streaks when another category is rescheduled", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 3,
       currentStreak: 1,
       lastEvaluatedDate: "2026-03-05",
-    };
-    repository.habitRows.push({
+    });
+    repository.saveHabit({
       category: "fitness",
       createdAt: "2026-03-01T00:00:00.000Z",
       frequency: "daily",
@@ -1281,18 +303,22 @@ describe("habitService rollover", () => {
       sortOrder: 1,
       targetCount: 1,
     });
-    repository.categoryStreakStates.set("productivity", {
-      bestStreak: 3,
-      category: "productivity",
-      currentStreak: 1,
-      lastEvaluatedDate: "2026-03-05",
-    });
-    repository.categoryStreakStates.set("fitness", {
-      bestStreak: 2,
-      category: "fitness",
-      currentStreak: 2,
-      lastEvaluatedDate: "2026-03-05",
-    });
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 3,
+        category: "productivity",
+        currentStreak: 1,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 2,
+        category: "fitness",
+        currentStreak: 2,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
     repository.setStatusForDate(
       "2026-03-06",
       new Map([
@@ -1308,13 +334,13 @@ describe("habitService rollover", () => {
 
     service.read({ type: "today.get" });
 
-    expect(repository.categoryStreakStates.get("productivity")).toStrictEqual({
+    expect(repository.getCategoryStreak("productivity")).toStrictEqual({
       bestStreak: 3,
       category: "productivity",
       currentStreak: 1,
       lastEvaluatedDate: "2026-03-06",
     });
-    expect(repository.categoryStreakStates.get("fitness")).toStrictEqual({
+    expect(repository.getCategoryStreak("fitness")).toStrictEqual({
       bestStreak: 3,
       category: "fitness",
       currentStreak: 3,
@@ -1323,14 +349,14 @@ describe("habitService rollover", () => {
   });
 
   it("increments habit streaks when another habit has an incomplete carryover", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 3,
       currentStreak: 1,
       lastEvaluatedDate: "2026-03-05",
-    };
-    repository.habitRows.push({
+    });
+    repository.saveHabit({
       category: "fitness",
       createdAt: "2026-03-01T00:00:00.000Z",
       frequency: "daily",
@@ -1341,19 +367,23 @@ describe("habitService rollover", () => {
       sortOrder: 1,
       targetCount: 1,
     });
-    repository.habitStreakStates.set(1, {
-      bestStreak: 3,
-      currentStreak: 3,
-      habitId: 1,
-      lastEvaluatedDate: "2026-03-05",
-    });
-    repository.habitStreakStates.set(2, {
-      bestStreak: 2,
-      currentStreak: 2,
-      habitId: 2,
-      lastEvaluatedDate: "2026-03-05",
-    });
-    repository.habitCarryovers.set("2026-03-05:2026-03-06:1", {
+    repository.streaks.savePersistedHabitStreakStates([
+      {
+        bestStreak: 3,
+        currentStreak: 3,
+        habitId: 1,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
+    repository.streaks.savePersistedHabitStreakStates([
+      {
+        bestStreak: 2,
+        currentStreak: 2,
+        habitId: 2,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
+    repository.saveCarryover({
       completed: false,
       habitId: 1,
       sourceDate: "2026-03-05",
@@ -1374,13 +404,13 @@ describe("habitService rollover", () => {
 
     service.read({ type: "today.get" });
 
-    expect(repository.habitStreakStates.get(1)).toStrictEqual({
+    expect(repository.getHabitStreak(1)).toStrictEqual({
       bestStreak: 3,
       currentStreak: 0,
       habitId: 1,
       lastEvaluatedDate: "2026-03-06",
     });
-    expect(repository.habitStreakStates.get(2)).toStrictEqual({
+    expect(repository.getHabitStreak(2)).toStrictEqual({
       bestStreak: 3,
       currentStreak: 3,
       habitId: 2,
@@ -1389,25 +419,24 @@ describe("habitService rollover", () => {
   });
 
   it("keeps category streaks neutral for empty and automatically rescheduled category days", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 1,
       bestStreak: 3,
       currentStreak: 3,
       lastEvaluatedDate: "2026-03-05",
-    };
-    repository.categoryStreakStates.set("fitness", {
-      bestStreak: 4,
-      category: "fitness",
-      currentStreak: 4,
-      lastEvaluatedDate: "2026-03-05",
     });
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 4,
+        category: "fitness",
+        currentStreak: 4,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
     repository.setStatusForDate("2026-03-06", new Map([[1, false]]));
-    const [habit] = repository.habitRows;
-    if (!habit) {
-      throw new Error("Expected default habit.");
-    }
-    repository.habitRows[0] = { ...habit, category: "productivity" };
+    const habit = DEFAULT_HABIT;
+    repository.saveHabit({ ...habit, category: "productivity" });
 
     const service = new AppApplicationService(
       repository,
@@ -1416,11 +445,11 @@ describe("habitService rollover", () => {
 
     service.read({ type: "today.get" });
 
-    expect(repository.dailySummaries.get("2026-03-06")).toMatchObject({
+    expect(repository.getDailySummary("2026-03-06")).toMatchObject({
       dayStatus: "rescheduled",
       freezeUsed: false,
     });
-    expect(repository.categoryStreakStates.get("fitness")).toStrictEqual({
+    expect(repository.getCategoryStreak("fitness")).toStrictEqual({
       bestStreak: 4,
       category: "fitness",
       currentStreak: 4,
@@ -1429,14 +458,14 @@ describe("habitService rollover", () => {
   });
 
   it("increments the streak once when incoming carryovers and daily habits complete", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 3,
       currentStreak: 3,
       lastEvaluatedDate: "2026-03-08",
-    };
-    repository.habitCarryovers.set("2026-03-08:2026-03-09:1", {
+    });
+    repository.saveCarryover({
       completed: true,
       habitId: 1,
       sourceDate: "2026-03-08",
@@ -1451,7 +480,7 @@ describe("habitService rollover", () => {
 
     const today = service.read({ type: "today.get" });
 
-    expect(repository.dailySummaries.get("2026-03-09")).toMatchObject({
+    expect(repository.getDailySummary("2026-03-09")).toMatchObject({
       allCompleted: true,
       dayStatus: null,
       freezeUsed: false,
@@ -1461,26 +490,30 @@ describe("habitService rollover", () => {
   });
 
   it("breaks the streak when incoming carryovers expire incomplete", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 3,
       currentStreak: 3,
       lastEvaluatedDate: "2026-03-08",
-    };
-    repository.habitStreakStates.set(1, {
-      bestStreak: 3,
-      currentStreak: 3,
-      habitId: 1,
-      lastEvaluatedDate: "2026-03-08",
     });
-    repository.categoryStreakStates.set("productivity", {
-      bestStreak: 3,
-      category: "productivity",
-      currentStreak: 3,
-      lastEvaluatedDate: "2026-03-08",
-    });
-    repository.habitCarryovers.set("2026-03-08:2026-03-09:1", {
+    repository.streaks.savePersistedHabitStreakStates([
+      {
+        bestStreak: 3,
+        currentStreak: 3,
+        habitId: 1,
+        lastEvaluatedDate: "2026-03-08",
+      },
+    ]);
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 3,
+        category: "productivity",
+        currentStreak: 3,
+        lastEvaluatedDate: "2026-03-08",
+      },
+    ]);
+    repository.saveCarryover({
       completed: false,
       habitId: 1,
       sourceDate: "2026-03-08",
@@ -1495,20 +528,20 @@ describe("habitService rollover", () => {
 
     const today = service.read({ type: "today.get" });
 
-    expect(repository.dailySummaries.get("2026-03-09")).toMatchObject({
+    expect(repository.getDailySummary("2026-03-09")).toMatchObject({
       allCompleted: false,
       dayStatus: null,
       freezeUsed: false,
       streakCountAfterDay: 0,
     });
     expect(today.streak.currentStreak).toBe(0);
-    expect(repository.habitStreakStates.get(1)).toStrictEqual({
+    expect(repository.getHabitStreak(1)).toStrictEqual({
       bestStreak: 3,
       currentStreak: 0,
       habitId: 1,
       lastEvaluatedDate: "2026-03-09",
     });
-    expect(repository.categoryStreakStates.get("productivity")).toStrictEqual({
+    expect(repository.getCategoryStreak("productivity")).toStrictEqual({
       bestStreak: 3,
       category: "productivity",
       currentStreak: 0,
@@ -1517,26 +550,30 @@ describe("habitService rollover", () => {
   });
 
   it("starts streaks when incoming carryovers expire incomplete from zero", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 0,
       currentStreak: 0,
       lastEvaluatedDate: "2026-03-08",
-    };
-    repository.habitStreakStates.set(1, {
-      bestStreak: 0,
-      currentStreak: 0,
-      habitId: 1,
-      lastEvaluatedDate: "2026-03-08",
     });
-    repository.categoryStreakStates.set("productivity", {
-      bestStreak: 0,
-      category: "productivity",
-      currentStreak: 0,
-      lastEvaluatedDate: "2026-03-08",
-    });
-    repository.habitCarryovers.set("2026-03-08:2026-03-09:1", {
+    repository.streaks.savePersistedHabitStreakStates([
+      {
+        bestStreak: 0,
+        currentStreak: 0,
+        habitId: 1,
+        lastEvaluatedDate: "2026-03-08",
+      },
+    ]);
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 0,
+        category: "productivity",
+        currentStreak: 0,
+        lastEvaluatedDate: "2026-03-08",
+      },
+    ]);
+    repository.saveCarryover({
       completed: false,
       habitId: 1,
       sourceDate: "2026-03-08",
@@ -1551,20 +588,20 @@ describe("habitService rollover", () => {
 
     const today = service.read({ type: "today.get" });
 
-    expect(repository.dailySummaries.get("2026-03-09")).toMatchObject({
+    expect(repository.getDailySummary("2026-03-09")).toMatchObject({
       allCompleted: true,
       dayStatus: null,
       freezeUsed: false,
       streakCountAfterDay: 1,
     });
     expect(today.streak.currentStreak).toBe(1);
-    expect(repository.habitStreakStates.get(1)).toStrictEqual({
+    expect(repository.getHabitStreak(1)).toStrictEqual({
       bestStreak: 1,
       currentStreak: 1,
       habitId: 1,
       lastEvaluatedDate: "2026-03-09",
     });
-    expect(repository.categoryStreakStates.get("productivity")).toStrictEqual({
+    expect(repository.getCategoryStreak("productivity")).toStrictEqual({
       bestStreak: 1,
       category: "productivity",
       currentStreak: 1,
@@ -1573,14 +610,14 @@ describe("habitService rollover", () => {
   });
 
   it("does not re-carry expired carryovers but carries unfinished daily habits", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 3,
       currentStreak: 3,
       lastEvaluatedDate: "2026-03-08",
-    };
-    repository.habitCarryovers.set("2026-03-08:2026-03-09:1", {
+    });
+    repository.saveCarryover({
       completed: false,
       habitId: 1,
       sourceDate: "2026-03-08",
@@ -1611,24 +648,24 @@ describe("habitService rollover", () => {
   });
 
   it("keeps sick days neutral even with incomplete incoming carryovers", () => {
-    const repository = new FakeRepository();
-    repository.streak = {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 3,
       currentStreak: 3,
       lastEvaluatedDate: "2026-03-08",
-    };
-    repository.habitCarryovers.set("2026-03-08:2026-03-09:1", {
+    });
+    repository.saveCarryover({
       completed: false,
       habitId: 1,
       sourceDate: "2026-03-08",
       targetDate: "2026-03-09",
     });
-    repository.dayStatuses.set("2026-03-09", {
-      createdAt: "2026-03-09T09:00:00.000Z",
-      date: "2026-03-09",
-      kind: "sick",
-    });
+    repository.history.setDayStatus(
+      "2026-03-09",
+      "sick",
+      "2026-03-09T09:00:00.000Z"
+    );
     repository.setStatusForDate("2026-03-09", new Map([[1, false]]));
 
     const service = new AppApplicationService(
@@ -1638,7 +675,7 @@ describe("habitService rollover", () => {
 
     const today = service.read({ type: "today.get" });
 
-    expect(repository.dailySummaries.get("2026-03-09")).toMatchObject({
+    expect(repository.getDailySummary("2026-03-09")).toMatchObject({
       dayStatus: "sick",
       freezeUsed: false,
       streakCountAfterDay: 3,
@@ -1650,16 +687,13 @@ describe("habitService rollover", () => {
   });
 
   it("does not auto-carry paused or archived habits", () => {
-    const repository = new FakeRepository();
-    const [habit] = repository.habitRows;
-    if (!habit) {
-      throw new Error("Expected default habit.");
-    }
-    repository.habitRows[0] = {
+    const repository = new TestRepository();
+    const habit = DEFAULT_HABIT;
+    repository.saveHabit({
       ...habit,
       pausedAt: "2026-03-08T09:00:00.000Z",
-    };
-    repository.habitRows.push({
+    });
+    repository.saveHabit({
       category: "fitness",
       createdAt: "2026-03-01T00:00:00.000Z",
       frequency: "daily",
@@ -1670,7 +704,10 @@ describe("habitService rollover", () => {
       sortOrder: 1,
       targetCount: 1,
     });
-    repository.streak.lastEvaluatedDate = "2026-03-08";
+    repository.streaks.savePersistedStreakState({
+      ...DEFAULT_STREAK,
+      lastEvaluatedDate: "2026-03-08",
+    });
 
     const service = new AppApplicationService(
       repository,
@@ -1687,7 +724,7 @@ describe("habitService rollover", () => {
 
 describe("habit categories", () => {
   it("creates habits with the selected category", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -1714,7 +751,7 @@ describe("habit categories", () => {
   });
 
   it("creates daily habits that are only due on selected weekdays", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-10", "2026-03-10T09:00:00.000Z")
@@ -1734,7 +771,9 @@ describe("habit categories", () => {
       "Habit 1",
     ]);
     expect(
-      repository.habitRows.find((habit) => habit.name === "Gym session")
+      repository.habits
+        .getHabits()
+        .find((habit) => habit.name === "Gym session")
     ).toMatchObject({
       frequency: "daily",
       selectedWeekdays: [1, 3, 5],
@@ -1742,7 +781,7 @@ describe("habit categories", () => {
   });
 
   it("updates a habit category and returns refreshed state", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -1757,7 +796,7 @@ describe("habit categories", () => {
   });
 
   it("updates a habit frequency and returns refreshed state", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -1772,13 +811,15 @@ describe("habit categories", () => {
   });
 
   it("returns category streaks in habit status patches", () => {
-    const repository = new FakeRepository();
-    repository.categoryStreakStates.set("productivity", {
-      bestStreak: 0,
-      category: "productivity",
-      currentStreak: 0,
-      lastEvaluatedDate: "2026-03-07",
-    });
+    const repository = new TestRepository();
+    repository.streaks.savePersistedCategoryStreakStates([
+      {
+        bestStreak: 0,
+        category: "productivity",
+        currentStreak: 0,
+        lastEvaluatedDate: "2026-03-07",
+      },
+    ]);
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -1799,17 +840,15 @@ describe("habit categories", () => {
   it.each(["weekly", "monthly"] as const)(
     "allows %s habit progress to exceed the target count",
     (frequency) => {
-      const repository = new FakeRepository();
-      const [existingHabit] = repository.habitRows;
-      if (!existingHabit) {
-        throw new Error("Expected a seeded habit.");
-      }
+      const repository = new TestRepository();
+      const existingHabit = DEFAULT_HABIT;
 
-      repository.habitRows[0] = {
+      repository.saveHabit({
         ...existingHabit,
         frequency,
         targetCount: 2,
-      };
+      });
+      repository.history.ensureStatusRow("2026-03-08", 1);
       repository.history.setHabitProgress("2026-03-08", 1, 2);
 
       const service = new AppApplicationService(
@@ -1832,17 +871,14 @@ describe("habit categories", () => {
   );
 
   it("preserves current progress when updating a habit target count", () => {
-    const repository = new FakeRepository();
-    const [existingHabit] = repository.habitRows;
-    if (!existingHabit) {
-      throw new Error("Expected a seeded habit.");
-    }
+    const repository = new TestRepository();
+    const existingHabit = DEFAULT_HABIT;
 
-    repository.habitRows[0] = {
+    repository.saveHabit({
       ...existingHabit,
       frequency: "weekly",
       targetCount: 3,
-    };
+    });
     repository.setStatusForDate("2026-03-08", new Map([[1, true]]), "weekly");
     repository.history.adjustHabitProgress(
       "2026-03-08",
@@ -1870,17 +906,14 @@ describe("habit categories", () => {
   });
 
   it("carries forward current progress when changing a habit frequency", () => {
-    const repository = new FakeRepository();
-    const [existingHabit] = repository.habitRows;
-    if (!existingHabit) {
-      throw new Error("Expected a seeded habit.");
-    }
+    const repository = new TestRepository();
+    const existingHabit = DEFAULT_HABIT;
 
-    repository.habitRows[0] = {
+    repository.saveHabit({
       ...existingHabit,
       frequency: "weekly",
       targetCount: 3,
-    };
+    });
     repository.setStatusForDate("2026-03-08", new Map([[1, true]]), "weekly");
     repository.history.adjustHabitProgress(
       "2026-03-08",
@@ -1908,17 +941,14 @@ describe("habit categories", () => {
   });
 
   it("caps progress to the new target when downgrading from daily to weekly with a lower target", () => {
-    const repository = new FakeRepository();
-    const [existingHabit] = repository.habitRows;
-    if (!existingHabit) {
-      throw new Error("Expected a seeded habit.");
-    }
+    const repository = new TestRepository();
+    const existingHabit = DEFAULT_HABIT;
 
-    repository.habitRows[0] = {
+    repository.saveHabit({
       ...existingHabit,
       frequency: "daily",
       targetCount: 1,
-    };
+    });
     repository.setStatusForDate("2026-03-08", new Map([[1, true]]));
 
     const service = new AppApplicationService(
@@ -1940,17 +970,14 @@ describe("habit categories", () => {
   });
 
   it("clears progress when switching from daily to weekly on a non-week-start day", () => {
-    const repository = new FakeRepository();
-    const [existingHabit] = repository.habitRows;
-    if (!existingHabit) {
-      throw new Error("Expected a seeded habit.");
-    }
+    const repository = new TestRepository();
+    const existingHabit = DEFAULT_HABIT;
 
-    repository.habitRows[0] = {
+    repository.saveHabit({
       ...existingHabit,
       frequency: "daily",
       targetCount: 1,
-    };
+    });
     repository.setStatusForDate("2026-03-10", new Map([[1, true]]));
 
     const service = new AppApplicationService(
@@ -1969,7 +996,7 @@ describe("habit categories", () => {
   });
 
   it("uses the default target count when none is provided for the new frequency", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -1986,8 +1013,24 @@ describe("habit categories", () => {
     });
   });
 
+  it("keeps today's completion when the edited weekdays still include today", () => {
+    const repository = new TestRepository();
+    repository.setStatusForDate("2026-03-10", new Map([[1, true]]));
+    const service = new AppApplicationService(
+      repository,
+      new FakeClock("2026-03-10", "2026-03-10T09:00:00.000Z")
+    );
+
+    const todayState = service.execute({
+      payload: { habitId: 1, selectedWeekdays: [1, 2, 3] },
+      type: "habit.updateWeekdays",
+    });
+
+    expect(todayState.habits[0]).toMatchObject({ completed: true, id: 1 });
+  });
+
   it("removes a daily habit from today when its weekday schedule no longer includes today", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     repository.setStatusForDate("2026-03-10", new Map([[1, false]]));
     const service = new AppApplicationService(
       repository,
@@ -2000,7 +1043,9 @@ describe("habit categories", () => {
     });
 
     expect(todayState.habits).toStrictEqual([]);
-    expect(repository.habitRows[0]?.selectedWeekdays).toStrictEqual([1, 3, 5]);
+    expect(repository.habits.getHabitById(1)?.selectedWeekdays).toStrictEqual([
+      1, 3, 5,
+    ]);
     expect(
       repository.history.getHabitPeriodStatusesEndingInRange(
         "2026-03-10",
@@ -2010,8 +1055,8 @@ describe("habit categories", () => {
   });
 
   it("ignores reorder payloads that do not match the active habit ids", () => {
-    const repository = new FakeRepository();
-    repository.habitRows.push({
+    const repository = new TestRepository();
+    repository.saveHabit({
       category: "fitness",
       createdAt: "2026-03-01T00:00:00.000Z",
       frequency: "daily",
@@ -2035,8 +1080,8 @@ describe("habit categories", () => {
   });
 
   it("restores an archived habit to the end of the active list", () => {
-    const repository = new FakeRepository();
-    repository.habitRows.push({
+    const repository = new TestRepository();
+    repository.saveHabit({
       category: "fitness",
       createdAt: "2026-03-01T00:00:00.000Z",
       frequency: "daily",
@@ -2057,7 +1102,9 @@ describe("habit categories", () => {
     });
 
     expect(todayState.habits.map((habit) => habit.id)).toStrictEqual([1, 2]);
-    expect(repository.habitRows.find((habit) => habit.id === 2)).toMatchObject({
+    expect(
+      repository.habits.getHabits().find((habit) => habit.id === 2)
+    ).toMatchObject({
       isArchived: false,
       sortOrder: 1,
     });
@@ -2066,7 +1113,7 @@ describe("habit categories", () => {
 
 describe("habit pause", () => {
   it("pauses a habit, clears today's status, and excludes it from today", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     repository.setStatusForDate("2026-03-08", new Map([[1, true]]));
     const service = new AppApplicationService(
       repository,
@@ -2078,8 +1125,10 @@ describe("habit pause", () => {
       type: "habit.pause",
     });
 
-    expect(repository.habitRows[0]?.pausedAt).toBe("2026-03-08T09:00:00.000Z");
-    expect(repository.habitPausePeriods).toStrictEqual([
+    expect(repository.habits.getHabitById(1)?.pausedAt).toBe(
+      "2026-03-08T09:00:00.000Z"
+    );
+    expect(repository.habits.getPausePeriods()).toStrictEqual([
       {
         habitId: 1,
         pausedAt: "2026-03-08T09:00:00.000Z",
@@ -2096,16 +1145,13 @@ describe("habit pause", () => {
   });
 
   it("resumes a paused scheduled habit and recreates today's status row", () => {
-    const repository = new FakeRepository();
-    const [habit] = repository.habitRows;
-    if (!habit) {
-      throw new Error("Expected a seeded habit.");
-    }
+    const repository = new TestRepository();
+    const habit = DEFAULT_HABIT;
 
-    repository.habitRows[0] = {
+    repository.saveHabit({
       ...habit,
       pausedAt: "2026-03-08T08:00:00.000Z",
-    };
+    });
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -2116,8 +1162,8 @@ describe("habit pause", () => {
       type: "habit.resume",
     });
 
-    expect(repository.habitRows[0]?.pausedAt).toBeNull();
-    expect(repository.habitPausePeriods).toStrictEqual([
+    expect(repository.habits.getHabitById(1)?.pausedAt).toBeNull();
+    expect(repository.habits.getPausePeriods()).toStrictEqual([
       {
         habitId: 1,
         pausedAt: "2026-03-08T08:00:00.000Z",
@@ -2132,28 +1178,27 @@ describe("habit pause", () => {
   });
 
   it("keeps paused closed days neutral before resuming", () => {
-    const repository = new FakeRepository();
-    const [habit] = repository.habitRows;
-    if (!habit) {
-      throw new Error("Expected a seeded habit.");
-    }
+    const repository = new TestRepository();
+    const habit = DEFAULT_HABIT;
 
-    repository.habitRows[0] = {
+    repository.saveHabit({
       ...habit,
       pausedAt: "2026-03-06T09:00:00.000Z",
-    };
-    repository.streak = {
+    });
+    repository.streaks.savePersistedStreakState({
       availableFreezes: 0,
       bestStreak: 4,
       currentStreak: 4,
       lastEvaluatedDate: "2026-03-05",
-    };
-    repository.habitStreakStates.set(1, {
-      bestStreak: 4,
-      currentStreak: 4,
-      habitId: 1,
-      lastEvaluatedDate: "2026-03-05",
     });
+    repository.streaks.savePersistedHabitStreakStates([
+      {
+        bestStreak: 4,
+        currentStreak: 4,
+        habitId: 1,
+        lastEvaluatedDate: "2026-03-05",
+      },
+    ]);
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -2164,8 +1209,8 @@ describe("habit pause", () => {
       type: "habit.resume",
     });
 
-    expect(repository.streak.currentStreak).toBe(4);
-    expect(repository.dailySummaries.get("2026-03-06")).toBeUndefined();
+    expect(repository.streaks.getPersistedStreakState().currentStreak).toBe(4);
+    expect(repository.getDailySummary("2026-03-06")).toBeUndefined();
     expect(todayState.habitStreaks?.[1]).toStrictEqual({
       bestStreak: 4,
       currentStreak: 4,
@@ -2173,7 +1218,7 @@ describe("habit pause", () => {
   });
 
   it("uses closed pause periods when reading historical active days", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const pauseService = new AppApplicationService(
       repository,
       new FakeClock("2026-03-06", "2026-03-06T09:00:00.000Z")
@@ -2186,7 +1231,7 @@ describe("habit pause", () => {
     );
     resumeService.execute({ payload: { habitId: 1 }, type: "habit.resume" });
 
-    expect(repository.habitPausePeriods).toStrictEqual([
+    expect(repository.habits.getPausePeriods()).toStrictEqual([
       {
         habitId: 1,
         pausedAt: "2026-03-06T09:00:00.000Z",
@@ -2209,55 +1254,44 @@ describe("habit pause", () => {
 });
 
 describe("habit carryovers", () => {
-  it("moves unfinished daily habits to tomorrow and preserves today", () => {
-    const repository = new FakeRepository();
-    repository.habitRows.push({
-      category: "fitness",
-      createdAt: "2026-03-01T00:00:00.000Z",
-      frequency: "daily",
+  it("does not carry over a habit archived while unfinished", () => {
+    const repository = new TestRepository();
+    repository.saveHabit({
+      ...DEFAULT_HABIT,
       id: 2,
-      isArchived: false,
       name: "Walk",
-      selectedWeekdays: null,
       sortOrder: 1,
-      targetCount: 1,
     });
-    repository.setStatusForDate(
-      "2026-03-08",
-      new Map([
-        [1, true],
-        [2, false],
-      ])
-    );
+    repository.streaks.savePersistedStreakState({
+      ...DEFAULT_STREAK,
+      lastEvaluatedDate: "2026-03-07",
+    });
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
     );
+    service.read({ type: "today.get" });
+    service.execute({ payload: { habitId: 1 }, type: "habit.archive" });
 
-    const today = service.execute({ type: "today.moveUnfinishedToTomorrow" });
+    const nextDay = new AppApplicationService(
+      repository,
+      new FakeClock("2026-03-09", "2026-03-09T09:00:00.000Z")
+    ).read({ type: "today.get" });
 
-    expect(today.dayStatus).toBe("rescheduled");
-    expect(
-      repository.history.getHabitCarryoversForDate("2026-03-09")
-    ).toMatchObject([
-      {
-        completed: false,
-        id: 2,
-        name: "Walk",
-        sourceDate: "2026-03-08",
-        targetDate: "2026-03-09",
-      },
+    expect(nextDay.habitCarryovers?.map(({ name }) => name)).toStrictEqual([
+      "Walk",
     ]);
   });
 
   it("toggles carried-over habits without changing source-day progress", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     repository.setStatusForDate("2026-03-08", new Map([[1, false]]));
-    const service = new AppApplicationService(
-      repository,
-      new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
-    );
-    service.execute({ type: "today.moveUnfinishedToTomorrow" });
+    repository.saveCarryover({
+      completed: false,
+      habitId: 1,
+      sourceDate: "2026-03-08",
+      targetDate: "2026-03-09",
+    });
 
     const tomorrowService = new AppApplicationService(
       repository,
@@ -2279,13 +1313,23 @@ describe("habit carryovers", () => {
   });
 
   it("clears carryovers when undoing a rescheduled day", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     repository.setStatusForDate("2026-03-08", new Map([[1, false]]));
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
     );
-    service.execute({ type: "today.moveUnfinishedToTomorrow" });
+    repository.history.setDayStatus(
+      "2026-03-08",
+      "rescheduled",
+      "2026-03-08T09:00:00.000Z"
+    );
+    repository.saveCarryover({
+      completed: false,
+      habitId: 1,
+      sourceDate: "2026-03-08",
+      targetDate: "2026-03-09",
+    });
 
     const today = service.execute({
       payload: { kind: null },
@@ -2301,8 +1345,20 @@ describe("habit carryovers", () => {
 
 describe("history retrieval", () => {
   it("returns the full settled history plus the current day preview", () => {
-    const repository = new FakeRepository();
-    repository.streak.lastEvaluatedDate = "2026-03-07";
+    const repository = new TestRepository();
+    repository.saveHabit({
+      category: "fitness",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      frequency: "daily",
+      id: 2,
+      isArchived: true,
+      name: "Archived habit",
+      sortOrder: 1,
+    });
+    repository.streaks.savePersistedStreakState({
+      ...DEFAULT_STREAK,
+      lastEvaluatedDate: "2026-03-07",
+    });
     repository.setStatusForDate(
       "2026-03-07",
       new Map([
@@ -2317,7 +1373,7 @@ describe("history retrieval", () => {
         [2, true],
       ])
     );
-    repository.dailySummaries.set("2026-03-07", {
+    repository.history.saveDailySummary({
       allCompleted: false,
       completedAt: null,
       date: "2026-03-07",
@@ -2325,7 +1381,7 @@ describe("history retrieval", () => {
       freezeUsed: false,
       streakCountAfterDay: 2,
     });
-    repository.dailySummaries.set("2026-01-15", {
+    repository.history.saveDailySummary({
       allCompleted: true,
       completedAt: "2026-01-15T21:00:00.000Z",
       date: "2026-01-15",
@@ -2333,7 +1389,7 @@ describe("history retrieval", () => {
       freezeUsed: false,
       streakCountAfterDay: 6,
     });
-    repository.dailySummaries.set("2025-04-01", {
+    repository.history.saveDailySummary({
       allCompleted: false,
       completedAt: null,
       date: "2025-04-01",
@@ -2341,22 +1397,13 @@ describe("history retrieval", () => {
       freezeUsed: true,
       streakCountAfterDay: 3,
     });
-    repository.habitRows.push({
-      category: "fitness",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      frequency: "daily",
-      id: 2,
-      isArchived: true,
-      name: "Archived habit",
-      sortOrder: 1,
-    });
 
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
     );
 
-    const history = service.read({ type: "history.get" });
+    const history = service.read({ type: "history.summary" });
 
     expect(history.map((day) => day.date)).toStrictEqual([
       "2026-03-08",
@@ -2364,17 +1411,21 @@ describe("history retrieval", () => {
       "2026-01-15",
       "2025-04-01",
     ]);
-    expect(history[1]?.habits.map((habit) => habit.name)).toStrictEqual([
+    const march7 = service.read({
+      payload: { date: "2026-03-07" },
+      type: "history.getDay",
+    });
+    expect(march7.habits.map((habit) => habit.name)).toStrictEqual([
       "Habit 1",
       "Archived habit",
     ]);
-    expect(history[1]?.summary.freezeUsed).toBeFalsy();
+    expect(march7.summary.freezeUsed).toBeFalsy();
     expect(history[0]?.categoryProgress).toHaveLength(3);
   });
 
   it("limits history responses without dropping today's preview", () => {
-    const repository = new FakeRepository();
-    repository.dailySummaries.set("2026-03-07", {
+    const repository = new TestRepository();
+    repository.history.saveDailySummary({
       allCompleted: true,
       completedAt: "2026-03-07T21:00:00.000Z",
       date: "2026-03-07",
@@ -2382,7 +1433,7 @@ describe("history retrieval", () => {
       freezeUsed: false,
       streakCountAfterDay: 4,
     });
-    repository.dailySummaries.set("2026-03-06", {
+    repository.history.saveDailySummary({
       allCompleted: false,
       completedAt: null,
       date: "2026-03-06",
@@ -2398,7 +1449,7 @@ describe("history retrieval", () => {
 
     const history = service.read({
       payload: { limit: 2 },
-      type: "history.get",
+      type: "history.summary",
     });
 
     expect(history.map((day) => day.date)).toStrictEqual([
@@ -2408,8 +1459,8 @@ describe("history retrieval", () => {
   });
 
   it("keeps historical focus quota targets after later updates", () => {
-    const repository = new FakeRepository();
-    repository.dailySummaries.set("2026-03-07", {
+    const repository = new TestRepository();
+    repository.history.saveDailySummary({
       allCompleted: true,
       completedAt: "2026-03-07T21:00:00.000Z",
       date: "2026-03-07",
@@ -2417,12 +1468,11 @@ describe("history retrieval", () => {
       freezeUsed: false,
       streakCountAfterDay: 4,
     });
-    repository.focusSessionRows.push({
+    repository.focusSessions.insertSession({
       completedAt: "2026-03-07T09:30:00.000Z",
       completedDate: "2026-03-07",
       durationSeconds: 120 * 60,
       entryKind: "completed",
-      id: 1,
       startedAt: "2026-03-07T07:30:00.000Z",
       timerSessionId: "quota-history-1",
     });
@@ -2445,9 +1495,9 @@ describe("history retrieval", () => {
       type: "focusQuotaGoal.upsert",
     });
 
-    const history = nextDayService.read({ type: "history.get" });
-    const march7 = history.find((day) => day.date === "2026-03-07");
-    const march8 = history.find((day) => day.date === "2026-03-08");
+    const [march7, march8] = ["2026-03-07", "2026-03-08"].map((date) =>
+      nextDayService.read({ payload: { date }, type: "history.getDay" })
+    );
 
     expect(march7?.focusQuotaGoals?.[0]).toMatchObject({
       completedMinutes: 120,
@@ -2459,7 +1509,7 @@ describe("history retrieval", () => {
   });
 
   it("rejects invalid focus quota targets instead of silently clamping them", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -2470,13 +1520,16 @@ describe("history retrieval", () => {
         payload: { frequency: "weekly", targetMinutes: 20_000 },
         type: "focusQuotaGoal.upsert",
       })
-    ).toThrow(RangeError);
-    expect(repository.getFocusQuotaGoals()).toHaveLength(0);
+    ).toThrow("upsertFocusQuotaGoal");
+    expect(repository.focusQuotaGoals.getGoals()).toHaveLength(0);
   });
 
   it("keeps the full history path uncapped when no limit is provided", () => {
-    const repository = new FakeRepository();
-    repository.streak.lastEvaluatedDate = "2026-03-08";
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
+      ...DEFAULT_STREAK,
+      lastEvaluatedDate: "2026-03-08",
+    });
 
     for (let index = 0; index < 400; index += 1) {
       const date = new Date(Date.UTC(2025, 0, 1 + index))
@@ -2485,7 +1538,7 @@ describe("history retrieval", () => {
       const allCompleted = index % 2 === 0;
       const completedAt = allCompleted ? `${date}T21:00:00.000Z` : null;
 
-      repository.dailySummaries.set(date, {
+      repository.history.saveDailySummary({
         allCompleted,
         completedAt,
         date,
@@ -2500,7 +1553,7 @@ describe("history retrieval", () => {
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
     );
 
-    const history = service.read({ type: "history.get" });
+    const history = service.read({ type: "history.summary" });
 
     expect(history).toHaveLength(401);
     expect(history[1]?.date).toBe("2026-02-04");
@@ -2508,9 +1561,12 @@ describe("history retrieval", () => {
   });
 
   it("builds year summaries with today preview and no duplicate today row", () => {
-    const repository = new FakeRepository();
-    repository.streak.lastEvaluatedDate = "2026-03-09";
-    repository.dailySummaries.set("2026-03-10", {
+    const repository = new TestRepository();
+    repository.streaks.savePersistedStreakState({
+      ...DEFAULT_STREAK,
+      lastEvaluatedDate: "2026-03-09",
+    });
+    repository.history.saveDailySummary({
       allCompleted: true,
       completedAt: "2026-03-10T21:00:00.000Z",
       date: "2026-03-10",
@@ -2518,7 +1574,7 @@ describe("history retrieval", () => {
       freezeUsed: false,
       streakCountAfterDay: 8,
     });
-    repository.dailySummaries.set("2026-03-09", {
+    repository.history.saveDailySummary({
       allCompleted: false,
       completedAt: null,
       date: "2026-03-09",
@@ -2526,7 +1582,7 @@ describe("history retrieval", () => {
       freezeUsed: false,
       streakCountAfterDay: 7,
     });
-    repository.dailySummaries.set("2025-12-31", {
+    repository.history.saveDailySummary({
       allCompleted: true,
       completedAt: "2025-12-31T21:00:00.000Z",
       date: "2025-12-31",
@@ -2535,12 +1591,11 @@ describe("history retrieval", () => {
       streakCountAfterDay: 4,
     });
     repository.setStatusForDate("2026-03-09", new Map([[1, true]]));
-    repository.focusSessionRows.push({
+    repository.focusSessions.insertSession({
       completedAt: "2026-03-09T09:30:00.000Z",
       completedDate: "2026-03-09",
       durationSeconds: 25 * 60,
       entryKind: "completed",
-      id: 1,
       startedAt: "2026-03-09T09:05:00.000Z",
       timerSessionId: "summary-year-focus",
     });
@@ -2572,9 +1627,21 @@ describe("history retrieval", () => {
   });
 
   it("builds a weekly review overview for completed weeks", () => {
-    const repository = new FakeRepository();
-    repository.streak.lastEvaluatedDate = "2026-03-08";
-    repository.dailySummaries.set("2026-03-02", {
+    const repository = new TestRepository();
+    repository.saveHabit({
+      category: "fitness",
+      createdAt: "2026-03-01T00:00:00.000Z",
+      frequency: "weekly",
+      id: 2,
+      isArchived: false,
+      name: "Weekly stretch",
+      sortOrder: 1,
+    });
+    repository.streaks.savePersistedStreakState({
+      ...DEFAULT_STREAK,
+      lastEvaluatedDate: "2026-03-08",
+    });
+    repository.history.saveDailySummary({
       allCompleted: true,
       completedAt: "2026-03-02T21:00:00.000Z",
       date: "2026-03-02",
@@ -2582,7 +1649,7 @@ describe("history retrieval", () => {
       freezeUsed: false,
       streakCountAfterDay: 4,
     });
-    repository.dailySummaries.set("2026-03-03", {
+    repository.history.saveDailySummary({
       allCompleted: false,
       completedAt: null,
       date: "2026-03-03",
@@ -2599,15 +1666,6 @@ describe("history retrieval", () => {
       ]),
       "weekly"
     );
-    repository.habitRows.push({
-      category: "fitness",
-      createdAt: "2026-03-01T00:00:00.000Z",
-      frequency: "weekly",
-      id: 2,
-      isArchived: false,
-      name: "Weekly stretch",
-      sortOrder: 1,
-    });
 
     const service = new AppApplicationService(
       repository,
@@ -2624,8 +1682,8 @@ describe("history retrieval", () => {
   });
 
   it("excludes archived habits from insights through the service path", () => {
-    const repository = new FakeRepository();
-    repository.habitRows.push({
+    const repository = new TestRepository();
+    repository.saveHabit({
       category: "fitness",
       createdAt: "2026-03-01T00:00:00.000Z",
       frequency: "daily",
@@ -2660,7 +1718,7 @@ describe("history retrieval", () => {
 
 describe("focus sessions", () => {
   it("records a completed focus session", () => {
-    const repository = new FakeRepository();
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -2687,11 +1745,7 @@ describe("focus sessions", () => {
   });
 
   it("records focus session dates in the OS timezone", () => {
-    const repository = new FakeRepository();
-    repository.settingsState = {
-      ...repository.settingsState,
-      timezone: "UTC",
-    };
+    const repository = new TestRepository();
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-09", "2026-03-08T09:00:00.000Z", "Asia/Singapore")
@@ -2714,7 +1768,7 @@ describe("focus sessions", () => {
 
   it("rejects invalid focus session payloads", () => {
     const service = new AppApplicationService(
-      new FakeRepository(),
+      new TestRepository(),
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
     );
 
@@ -2735,9 +1789,11 @@ describe("focus sessions", () => {
 });
 
 describe("transaction error handling", () => {
-  it("propagates transaction failures", () => {
-    const repository = new FakeRepository();
-    repository.failTransactionForLabel = "createHabit";
+  it("rolls back the whole command when a later step fails", () => {
+    const repository = new TestRepository();
+    vi.spyOn(repository.habits, "reorderHabits").mockImplementation(() => {
+      throw new Error("reorder failed");
+    });
     const service = new AppApplicationService(
       repository,
       new FakeClock("2026-03-08", "2026-03-08T09:00:00.000Z")
@@ -2748,6 +1804,9 @@ describe("transaction error handling", () => {
         payload: { category: "productivity", frequency: "daily", name: "Read" },
         type: "habit.create",
       })
-    ).toThrow("transaction failed: createHabit");
+    ).toThrow();
+    expect(repository.habits.getHabits().map(({ name }) => name)).toStrictEqual(
+      ["Habit 1"]
+    );
   });
 });

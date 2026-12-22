@@ -27,28 +27,15 @@ import {
   windDownActionIdPayloadSchema,
 } from "./app-schemas";
 
-interface PayloadCommandDefinition<TPayloadSchema extends ZodType, TResult> {
+interface CommandDefinition<TPayloadSchema extends ZodType, TResult> {
   payloadSchema: TPayloadSchema;
   result?: TResult;
 }
 
-interface EmptyCommandDefinition<TResult> {
-  payloadSchema: null;
-  result?: TResult;
-}
-
-type CommandDefinition =
-  | PayloadCommandDefinition<ZodType, unknown>
-  | EmptyCommandDefinition<unknown>;
-
 function command<TPayloadSchema extends ZodType, TResult>(
   payloadSchema: TPayloadSchema
-): PayloadCommandDefinition<TPayloadSchema, TResult> {
+): CommandDefinition<TPayloadSchema, TResult> {
   return { payloadSchema };
-}
-
-function emptyCommand<TResult>(): EmptyCommandDefinition<TResult> {
-  return { payloadSchema: null };
 }
 
 export const appCommandRegistry = {
@@ -123,7 +110,6 @@ export const appCommandRegistry = {
   "settings.update": command<typeof appSettingsSchema, AppSettings>(
     appSettingsSchema
   ),
-  "today.moveUnfinishedToTomorrow": emptyCommand<TodayState>(),
   "today.setDayStatus": command<typeof setDayStatusPayloadSchema, TodayState>(
     setDayStatusPayloadSchema
   ),
@@ -131,7 +117,6 @@ export const appCommandRegistry = {
     typeof toggleCarryoverPayloadSchema,
     TodayState
   >(toggleCarryoverPayloadSchema),
-  "today.toggleSickDay": emptyCommand<TodayState>(),
   "windDown.createAction": command<
     typeof createWindDownActionPayloadSchema,
     TodayState
@@ -148,33 +133,23 @@ export const appCommandRegistry = {
     typeof windDownActionIdPayloadSchema,
     TodayState
   >(windDownActionIdPayloadSchema),
-} as const satisfies Record<string, CommandDefinition>;
+} as const satisfies Record<string, CommandDefinition<ZodType, unknown>>;
 
 type AppCommandRegistry = typeof appCommandRegistry;
 
 export type AppCommandType = Extract<keyof AppCommandRegistry, string>;
 
-type PayloadForDefinition<TDefinition> =
-  TDefinition extends PayloadCommandDefinition<infer TPayloadSchema, unknown>
-    ? z.infer<TPayloadSchema>
-    : never;
-
-type CommandForType<TType extends AppCommandType> =
-  AppCommandRegistry[TType] extends PayloadCommandDefinition<ZodType, unknown>
-    ? {
-        payload: PayloadForDefinition<AppCommandRegistry[TType]>;
-        type: TType;
-      }
-    : { type: TType };
+interface CommandForType<TType extends AppCommandType> {
+  payload: z.infer<AppCommandRegistry[TType]["payloadSchema"]>;
+  type: TType;
+}
 
 export type AppCommand = {
   [TType in AppCommandType]: CommandForType<TType>;
 }[AppCommandType];
 
 export type ResultForAppCommandType<TType extends AppCommandType> =
-  AppCommandRegistry[TType] extends
-    | EmptyCommandDefinition<infer TResult>
-    | PayloadCommandDefinition<ZodType, infer TResult>
+  AppCommandRegistry[TType] extends CommandDefinition<ZodType, infer TResult>
     ? TResult
     : never;
 
