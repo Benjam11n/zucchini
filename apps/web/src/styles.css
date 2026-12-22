@@ -1,13 +1,7 @@
 :root {
   --bg: #000;
-  --foreground: oklch(0.94 0.01 157);
   --text: oklch(0.94 0.01 157);
   --text-muted: oklch(0.72 0.03 157);
-  --accent: oklch(0.73 0.16 136);
-  --accent-strong: oklch(0.64 0.16 136);
-  --panel: rgba(255, 255, 255, 0.045);
-  --panel-border: rgba(255, 255, 255, 0.1);
-  --glass: rgba(255, 255, 255, 0.04);
   --font-main: "Satoshi", "Inter", -apple-system, sans-serif;
 }
 
@@ -123,22 +117,6 @@ body {
   text-align: center;
 }
 
-.hero-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 28px;
-  padding: 10px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(16px);
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 0.8rem;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-}
-
 .hero h1 {
   max-width: 15ch;
   margin-bottom: 20px;
@@ -159,24 +137,6 @@ body {
   font-size: clamp(1.1rem, 2vw, 1.25rem);
   font-weight: 500;
   line-height: 1.7;
-}
-
-.hero-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-  max-width: 760px;
-  margin-bottom: 40px;
-}
-
-.hero-meta span {
-  padding: 8px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 0.82rem;
 }
 
 .actions {
@@ -287,10 +247,6 @@ body {
 
   .hero {
     padding: 60px 0 80px;
-  }
-
-  .hero-meta {
-    gap: 10px;
   }
 
   .actions {

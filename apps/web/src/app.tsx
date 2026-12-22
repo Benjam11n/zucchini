@@ -1,18 +1,6 @@
-/**
- * Marketing landing page root component.
- *
- * Renders the Zucchini product landing page with feature highlights,
- * mascot branding, and build-time release metadata for download.
- * No routing or state management — just static content and external links.
- */
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 
-import {
-  githubRepositoryUrl,
-  latestReleaseUrl,
-  latestVersionLabel,
-  macDownloadUrl,
-} from "./constants";
+import { githubRepositoryUrl, latestReleaseUrl } from "./constants";
 import PixelBlast from "./pixel-blast";
 
 const copyrightYear = new Date().getFullYear();
@@ -20,7 +8,7 @@ const copyrightYear = new Date().getFullYear();
 export default function App() {
   return (
     <div className="page-shell">
-      <div aria-hidden="true" className="pixel-blast" role="presentation">
+      <div aria-hidden="true" className="pixel-blast">
         <PixelBlast />
         <div className="pixel-blast-noise" />
         <div className="pixel-blast-vignette" />
@@ -52,7 +40,7 @@ export default function App() {
             where they belong, on your machine.
           </p>
           <div className="actions">
-            <a href={macDownloadUrl} className="btn btn-primary">
+            <a href={latestReleaseUrl} className="btn btn-primary">
               Download for macOS <ArrowUpRight size={16} />
             </a>
             <a href={githubRepositoryUrl} className="btn btn-secondary">
@@ -60,8 +48,7 @@ export default function App() {
             </a>
           </div>
           <p className="download-meta">
-            {latestVersionLabel} from{" "}
-            <a href={latestReleaseUrl}>GitHub Releases</a>
+            Latest release from <a href={latestReleaseUrl}>GitHub Releases</a>
           </p>
 
           <div className="app-preview-container">
