@@ -2,6 +2,42 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.1.2-beta.17 - 2026-12-22
+
+Changes since `v0.1.2-beta.16`.
+
+### Fixes
+
+- Update the current streak when a habit changes
+
+### Refactors
+
+- Take the website screenshot with Playwright
+- Remove needless layers and animations library
+- Use Node's built-in SQLite
+- Shorten the changelog and dev scripts
+- Remove unused styles and aliases
+- Remove dead code and fix habit edit bugs
+
+### Documentation
+
+- Shorten and update the agent docs
+- Match the simplified codebase
+
+### Maintenance
+
+- Delete old Drizzle snapshots
+
+### Other
+
+- Manage Node and pnpm with mise
+- Match the Fallow action to the installed version
+- Simplify Fallow boundaries
+- Drop the shadcn package
+- Replace Ultracite with our own lint config
+- Add an end-to-end test with Playwright
+- Update dependencies
+
 ## 0.1.2-beta.16 - 2026-11-03
 
 Changes since `v0.1.2-beta.15`.
