@@ -179,10 +179,7 @@ export function TodayPage({
   );
 
   return (
-    <div
-      className="grid w-full min-w-0 gap-6"
-      data-screenshot-ready={history ? "true" : undefined}
-    >
+    <div className="grid w-full min-w-0 gap-6">
       <TodayCelebrationOverlay isOpen={isCelebrating} />
       <TodayHistoryCarousel
         history={(history ?? []).filter(({ date }) => date < state.date)}

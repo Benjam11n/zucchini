@@ -20,12 +20,6 @@ import { createFatalErrorReporter } from "@/main/app/fatal-error";
 import { createFocusTimerGlobalShortcutManager } from "@/main/app/global-shortcuts";
 import { createDesktopLogger } from "@/main/app/logger";
 import { getRuntimeIconPath } from "@/main/app/runtime-icon";
-import {
-  captureMarketingScreenshot,
-  configureScreenshotUserDataPath,
-  isScreenshotMode,
-  seedMarketingScreenshotData,
-} from "@/main/app/screenshot-mode";
 import { configureSessionSecurity } from "@/main/app/session-security";
 import { createAppTray } from "@/main/app/tray";
 import {
@@ -42,8 +36,6 @@ import { APP_UPDATER_CHANNELS } from "@/shared/contracts/app-updater";
 import { APP_IPC_CHANNELS } from "@/shared/contracts/ipc/app-channels";
 import { systemClock } from "@/shared/domain/clock";
 import type { AppSettings } from "@/shared/domain/settings";
-
-configureScreenshotUserDataPath(app);
 
 const log = createDesktopLogger(app);
 
@@ -67,12 +59,7 @@ const shortcuts = createFocusTimerGlobalShortcutManager({
 });
 
 function createRuntime() {
-  const databasePath = isScreenshotMode()
-    ? process.env["ZUCCHINI_SCREENSHOT_DB_PATH"]
-    : undefined;
-  const repository = new SqliteAppRepository(
-    databasePath ? { databasePath } : {}
-  );
+  const repository = new SqliteAppRepository();
   const service = new AppApplicationService(repository, systemClock);
   const reminders = createReminderCoordinator({
     getTodayState: () => service.read({ type: "today.get" }),
@@ -131,7 +118,6 @@ async function start(): Promise<void> {
 
   runtime = createRuntime();
   const { applySettings, autoBackup, reminders, repository, service } = runtime;
-  seedMarketingScreenshotData({ repository, service });
 
   const dataManagement = createDataManagementActions({
     app,
@@ -166,12 +152,7 @@ async function start(): Promise<void> {
     service,
   });
 
-  const mainWindow = windows.ensureMainWindow();
-  if (isScreenshotMode()) {
-    await captureMarketingScreenshot({ app, log, window: mainWindow });
-    return;
-  }
-
+  windows.ensureMainWindow();
   windows.ensureFocusWidgetWindow();
   registerAppUpdater({
     broadcastState: (state) =>
@@ -217,7 +198,7 @@ process.on("unhandledRejection", (reason) => {
   reportFatalError("unhandledRejection", reason);
 });
 
-if (isScreenshotMode() || app.requestSingleInstanceLock()) {
+if (app.requestSingleInstanceLock()) {
   app.on("second-instance", async () => {
     await app.whenReady();
     windows.showMainWindow();

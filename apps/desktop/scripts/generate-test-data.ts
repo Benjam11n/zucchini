@@ -20,7 +20,7 @@ const HABITS: HabitSeed[] = [
   { category: "productivity", frequency: "daily", name: "Read 20 pages" },
   { category: "productivity", frequency: "daily", name: "Plan tomorrow" },
   { category: "nutrition", frequency: "daily", name: "Drink water" },
-  { category: "nutrition", frequency: "daily", name: "Eat vegetables" },
+  { category: "nutrition", frequency: "daily", name: "Eat zucchini" },
   {
     category: "fitness",
     frequency: "daily",

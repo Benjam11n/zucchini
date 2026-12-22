@@ -1,92 +1,63 @@
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+/** Photographs the built app, filled with demo data, for the website. */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { _electron } from "@playwright/test";
 import sharp from "sharp";
 
-import { desktopDir, resolveElectronPath } from "./electron-launcher.mjs";
-
-const repoRoot = path.resolve(desktopDir, "../..");
-const outputPath = path.join(
-  repoRoot,
-  "apps/web/public/product/zucchini-app-preview.webp"
+const desktopDir = path.resolve(import.meta.dirname, "..");
+const outputPath = path.resolve(
+  desktopDir,
+  "../web/public/product/zucchini-app-preview.webp"
 );
 
-function run(command, args, options = {}) {
-  const result = spawnSync(command, args, {
-    cwd: repoRoot,
-    stdio: "inherit",
-    ...options,
-  });
-
-  if (result.status !== 0) {
-    throw new Error(`${command} ${args.join(" ")} failed.`);
-  }
-}
-
-async function runElectronForScreenshot({
-  databasePath,
-  pngPath,
-  userDataPath,
-}) {
-  const childEnv = {
-    ...process.env,
-    ZUCCHINI_SCREENSHOT_DB_PATH: databasePath,
-    ZUCCHINI_SCREENSHOT_MODE: "1",
-    ZUCCHINI_SCREENSHOT_OUTPUT_PATH: pngPath,
-    ZUCCHINI_SCREENSHOT_USER_DATA_PATH: userDataPath,
-  };
-  delete childEnv.ELECTRON_RUN_AS_NODE;
-
-  const child = spawn(resolveElectronPath(), ["dist-electron/main.js"], {
+function runPnpm(...args) {
+  const { status } = spawnSync("pnpm", args, {
     cwd: desktopDir,
-    env: childEnv,
     stdio: "inherit",
   });
-
-  const [code, signal] = await once(child, "exit");
-  if (signal) {
-    throw new Error(`Electron screenshot process exited with ${signal}.`);
-  }
-
-  if (code !== 0) {
-    throw new Error(`Electron screenshot process exited with ${code}.`);
+  if (status !== 0) {
+    throw new Error(`pnpm ${args.join(" ")} failed.`);
   }
 }
 
-async function main() {
-  const workspacePath = fs.mkdtempSync(
-    path.join(os.tmpdir(), "zucchini-marketing-screenshot-")
+const userData = fs.realpathSync(
+  fs.mkdtempSync(path.join(os.tmpdir(), "zucchini-screenshot-"))
+);
+
+try {
+  runPnpm("run", "build");
+  runPnpm(
+    "run",
+    "testdata:generate",
+    "--days=30",
+    `--output=${path.join(userData, "zucchini.db")}`
   );
-  const databasePath = path.join(workspacePath, "zucchini.db");
-  const pngPath = path.join(workspacePath, "zucchini-app-preview.png");
-  const userDataPath = path.join(workspacePath, "user-data");
 
+  const app = await _electron.launch({
+    args: [`--user-data-dir=${userData}`, "."],
+    colorScheme: "dark",
+    cwd: desktopDir,
+  });
   try {
-    run("pnpm", ["run", "build:desktop"]);
-    await runElectronForScreenshot({
-      databasePath,
-      pngPath,
-      userDataPath,
-    });
+    const isMainWindow = (page) => !page.url().includes("view=widget");
+    const page =
+      app.windows().find(isMainWindow) ??
+      (await app.waitForEvent("window", { predicate: isMainWindow }));
 
-    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-    await sharp(pngPath)
+    // The past days load last.
+    await page.getByText("Missed").first().waitFor();
+    const image = await page.screenshot({ animations: "disabled" });
+    await sharp(image)
       .resize({ width: 1440, withoutEnlargement: true })
       .webp({ quality: 88 })
       .toFile(outputPath);
-
-    console.log(`Wrote ${outputPath}`);
   } finally {
-    fs.rmSync(workspacePath, { force: true, recursive: true });
+    await app.close();
   }
-}
-
-try {
-  await main();
-} catch (error) {
-  console.error(error);
-  process.exit(1);
+  console.log(`Wrote ${outputPath}`);
+} finally {
+  fs.rmSync(userData, { force: true, recursive: true });
 }
