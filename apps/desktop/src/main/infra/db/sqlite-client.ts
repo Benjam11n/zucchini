@@ -1,17 +1,6 @@
-/**
- * SQLite database client wrapper.
- *
- * Manages the `better-sqlite3` connection in WAL mode, exposes a Drizzle ORM
- * instance with the full schema, and provides transaction, backup, and
- * replacement helpers. The `DatabaseError` class is used by the IPC error
- * serializer to distinguish database failures from validation errors.
- */
 import fs from "node:fs";
 import path from "node:path";
-
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { backup, DatabaseSync } from "node:sqlite";
 
 import { exportCsvData } from "./csv-export";
 import {
@@ -21,20 +10,15 @@ import {
   validateDatabase,
 } from "./database-transfer";
 import { getElectronApp } from "./electron-app";
-import { schema } from "./schema";
-
-export type DrizzleDatabase = BetterSQLite3Database<typeof schema>;
-
-export interface SqliteDatabaseClientOptions {
-  databasePath?: string;
-}
+import { createDrizzle } from "./node-sqlite";
+import type { DrizzleDatabase } from "./node-sqlite";
 
 export class SqliteDatabaseClient {
-  private database: Database.Database | null = null;
+  private database: DatabaseSync | null = null;
   private drizzleDb: DrizzleDatabase | null = null;
   private readonly databasePath: string | undefined;
 
-  constructor(options: SqliteDatabaseClientOptions = {}) {
+  constructor(options: { databasePath?: string } = {}) {
     this.databasePath = options.databasePath;
   }
 
@@ -59,29 +43,23 @@ export class SqliteDatabaseClient {
   run = runWithDatabaseError;
 
   transaction<A>(label: string, execute: () => A): A {
-    return runWithDatabaseError(label, () =>
-      this.getDrizzle().transaction(() => execute())
-    );
+    return runWithDatabaseError(label, () => this.db.transaction(execute));
   }
 
-  getSqlite(): Database.Database {
-    if (!this.database) {
-      this.database = new Database(this.getDatabasePath());
-    }
-
+  getSqlite(): DatabaseSync {
+    this.database ??= new DatabaseSync(this.getDatabasePath(), {
+      timeout: 5000,
+    });
     return this.database;
   }
 
-  getDrizzle(): DrizzleDatabase {
-    if (!this.drizzleDb) {
-      this.drizzleDb = drizzle(this.getSqlite(), { schema });
-    }
-
+  get db(): DrizzleDatabase {
+    this.drizzleDb ??= createDrizzle(this.getSqlite());
     return this.drizzleDb;
   }
 
   async exportBackup(destinationPath: string): Promise<void> {
-    await this.getSqlite().backup(destinationPath);
+    await backup(this.getSqlite(), destinationPath);
   }
 
   exportCsvData(destinationPath: string): void {
@@ -101,25 +79,14 @@ export class SqliteDatabaseClient {
 
     this.close();
 
-    for (const resetPath of [
-      databasePath,
-      `${databasePath}-shm`,
-      `${databasePath}-wal`,
-    ]) {
-      if (fs.existsSync(resetPath)) {
-        fs.rmSync(resetPath);
-      }
+    for (const suffix of ["", "-shm", "-wal"]) {
+      fs.rmSync(`${databasePath}${suffix}`, { force: true });
     }
   }
 
   close(): void {
     this.drizzleDb = null;
-
-    if (!this.database) {
-      return;
-    }
-
-    this.database.close();
+    this.database?.close();
     this.database = null;
   }
 }

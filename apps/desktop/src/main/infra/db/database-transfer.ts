@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 
 import { DatabaseError } from "@/main/ports/database-error";
 import type { BackupDatabasePreview } from "@/shared/contracts/api/desktop-api";
@@ -142,41 +141,32 @@ const ALLOWED_BACKUP_TABLE_NAME_SET = new Set<string>([
   "__drizzle_migrations",
 ]);
 
-export interface TableInfoRow {
-  name: string;
-}
-
 interface BackupDatabaseHabitRow {
   category: string;
   frequency: string;
   id: number;
-  isArchived: 0 | 1;
   name: string;
-  pausedAt?: string | null;
+  pausedAt: string | null;
   selectedWeekdays: string | null;
   sortOrder: number;
   targetCount: number;
 }
 
 const BACKUP_HABIT_PREVIEW_LIMIT = 30;
-export function quoteSqlIdentifier(identifier: string): string {
-  return `"${identifier.replaceAll('"', '""')}"`;
+
+/** Returns no columns when the table does not exist. */
+export function getColumnNames(
+  database: DatabaseSync,
+  tableName: string
+): string[] {
+  return database
+    .prepare("select name from pragma_table_info(?)")
+    .all(tableName)
+    .map(({ name }) => String(name));
 }
 
-function readCount(database: Database.Database, sql: string): number {
-  const row = database.prepare(sql).get() as { count: number };
-  return row.count;
-}
-
-function hasColumn(
-  database: Database.Database,
-  tableName: string,
-  columnName: string
-): boolean {
-  const columnRows = database
-    .prepare(`pragma table_info(${quoteSqlIdentifier(tableName)})`)
-    .all() as TableInfoRow[];
-  return columnRows.some((row) => row.name === columnName);
+function readValue<T>(database: DatabaseSync, sql: string): T {
+  return Object.values(database.prepare(sql).get() ?? {})[0] as T;
 }
 
 function parseBackupHabitWeekdays(value: string | null): number[] | null {
@@ -199,18 +189,6 @@ function parseBackupHabitWeekdays(value: string | null): number[] | null {
   return null;
 }
 
-function maxDate(values: (null | string | undefined)[]): string | null {
-  const populatedValues: string[] = [];
-
-  for (const value of values) {
-    if (value) {
-      populatedValues.push(value);
-    }
-  }
-
-  return populatedValues.toSorted().at(-1) ?? null;
-}
-
 export function runWithDatabaseError<A>(label: string, execute: () => A): A {
   try {
     return execute();
@@ -219,153 +197,123 @@ export function runWithDatabaseError<A>(label: string, execute: () => A): A {
   }
 }
 
-export function validateDatabase(sourcePath: string): void {
-  runWithDatabaseError("validateDatabase", () => {
-    const database = new Database(sourcePath, {
-      fileMustExist: true,
-      readonly: true,
-    });
+function readBackup<A>(
+  label: string,
+  sourcePath: string,
+  read: (database: DatabaseSync) => A
+): A {
+  return runWithDatabaseError(label, () => {
+    const database = new DatabaseSync(sourcePath, { readOnly: true });
 
     try {
-      const integrityCheck = database.pragma("integrity_check(1)", {
-        simple: true,
-      });
-
-      if (integrityCheck !== "ok") {
-        throw new Error("SQLite integrity check failed.");
-      }
-
-      const tableRows = database
-        .prepare(
-          "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'"
-        )
-        .all() as TableInfoRow[];
-      const tableNames = new Set(tableRows.map((row) => row.name));
-
-      for (const tableName of tableNames) {
-        if (!ALLOWED_BACKUP_TABLE_NAME_SET.has(tableName)) {
-          throw new Error(`Backup contains an unexpected table: ${tableName}.`);
-        }
-      }
-
-      for (const [tableName, requiredColumns] of Object.entries(
-        REQUIRED_BACKUP_SCHEMA
-      )) {
-        if (!tableNames.has(tableName)) {
-          throw new Error(`Backup is missing the Zucchini ${tableName} table.`);
-        }
-
-        const columnRows = database
-          .prepare(`pragma table_info(${quoteSqlIdentifier(tableName)})`)
-          .all() as TableInfoRow[];
-        const columnNames = new Set(columnRows.map((row) => row.name));
-
-        for (const columnName of requiredColumns) {
-          if (!columnNames.has(columnName)) {
-            throw new Error(
-              `Backup is missing the Zucchini ${tableName}.${columnName} column.`
-            );
-          }
-        }
-      }
+      return read(database);
     } finally {
       database.close();
     }
   });
 }
 
-export const getDatabasePreview = (sourcePath: string): BackupDatabasePreview =>
-  runWithDatabaseError("getDatabasePreview", () => {
-    const database = new Database(sourcePath, {
-      fileMustExist: true,
-      readonly: true,
-    });
+export function validateDatabase(sourcePath: string): void {
+  readBackup("validateDatabase", sourcePath, (database) => {
+    if (readValue(database, "pragma integrity_check(1)") !== "ok") {
+      throw new Error("SQLite integrity check failed.");
+    }
 
-    try {
-      const habitCount = readCount(
-        database,
-        "select count(*) as count from habits"
-      );
-      const habitPreviewTotalCount = readCount(
-        database,
-        "select count(*) as count from habits where is_archived = 0"
-      );
-      let pausedAtSelection = "NULL as pausedAt";
-      if (hasColumn(database, "habit_pause_periods", "paused_at")) {
-        pausedAtSelection =
-          "(select paused_at from habit_pause_periods where habit_id = habits.id and resumed_at is null order by paused_at desc, id desc limit 1) as pausedAt";
-      } else if (hasColumn(database, "habits", "paused_at")) {
-        pausedAtSelection = "paused_at as pausedAt";
-      }
-      const habitRows = database
-        .prepare(
-          `select id, name, category, frequency, selected_weekdays as selectedWeekdays, sort_order as sortOrder, target_count as targetCount, is_archived as isArchived, ${pausedAtSelection}
-             from habits
-             where is_archived = 0
-             order by sort_order asc, id asc
-             limit ?`
-        )
-        .all(BACKUP_HABIT_PREVIEW_LIMIT) as BackupDatabaseHabitRow[];
-      const habits = habitRows.map((row) => ({
-        category: row.category,
-        frequency: row.frequency,
-        id: row.id,
-        name: row.name,
-        pausedAt: row.pausedAt ?? null,
-        selectedWeekdays: parseBackupHabitWeekdays(row.selectedWeekdays),
-        sortOrder: row.sortOrder,
-        targetCount: row.targetCount,
-      }));
-      const focusSessionCount = readCount(
-        database,
-        "select count(*) as count from focus_sessions"
-      );
-      const completedHabitCount = readCount(
-        database,
-        "select count(*) as count from habit_period_status where completed = 1"
-      );
-      const latestHabitCompletedAt = hasColumn(
-        database,
-        "habit_period_status",
-        "completed_at"
+    const tableNames = database
+      .prepare(
+        "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'"
       )
-        ? (
-            database
-              .prepare(
-                "select max(completed_at) as value from habit_period_status where completed_at is not null"
-              )
-              .get() as { value: string | null }
-          ).value
-        : null;
-      const latestHabitPeriodStart = (
-        database
-          .prepare(
-            "select max(period_start) as value from habit_period_status where completed = 1 or completed_count > 0"
-          )
-          .get() as { value: string | null }
-      ).value;
-      const latestFocusDate = (
-        database
-          .prepare("select max(completed_date) as value from focus_sessions")
-          .get() as { value: string | null }
-      ).value;
+      .all()
+      .map(({ name }) => String(name));
+    const unexpectedTable = tableNames.find(
+      (tableName) => !ALLOWED_BACKUP_TABLE_NAME_SET.has(tableName)
+    );
+    if (unexpectedTable) {
+      throw new Error(
+        `Backup contains an unexpected table: ${unexpectedTable}.`
+      );
+    }
 
-      return {
-        completedHabitCount,
-        focusSessionCount,
-        habitCount,
-        habitPreviewTotalCount,
-        habits,
-        latestActivityDate: maxDate([
-          latestHabitCompletedAt?.slice(0, 10),
-          latestHabitPeriodStart,
-          latestFocusDate,
-        ]),
-      };
-    } finally {
-      database.close();
+    for (const [tableName, requiredColumns] of Object.entries(
+      REQUIRED_BACKUP_SCHEMA
+    )) {
+      if (!tableNames.includes(tableName)) {
+        throw new Error(`Backup is missing the Zucchini ${tableName} table.`);
+      }
+
+      const columnNames = getColumnNames(database, tableName);
+      const missingColumn = requiredColumns.find(
+        (columnName) => !columnNames.includes(columnName)
+      );
+      if (missingColumn) {
+        throw new Error(
+          `Backup is missing the Zucchini ${tableName}.${missingColumn} column.`
+        );
+      }
     }
   });
+}
+
+export function getDatabasePreview(sourcePath: string): BackupDatabasePreview {
+  return readBackup("getDatabasePreview", sourcePath, (database) => {
+    const count = (from: string) =>
+      readValue<number>(database, `select count(*) from ${from}`);
+
+    let pausedAtSelection = "null";
+    if (getColumnNames(database, "habit_pause_periods").length > 0) {
+      pausedAtSelection =
+        "(select paused_at from habit_pause_periods where habit_id = habits.id and resumed_at is null order by paused_at desc, id desc limit 1)";
+    } else if (getColumnNames(database, "habits").includes("paused_at")) {
+      pausedAtSelection = "paused_at";
+    }
+    const habitRows = database
+      .prepare(
+        `select id, name, category, frequency, selected_weekdays as selectedWeekdays, sort_order as sortOrder, target_count as targetCount, ${pausedAtSelection} as pausedAt
+           from habits
+           where is_archived = 0
+           order by sort_order asc, id asc
+           limit ?`
+      )
+      .all(BACKUP_HABIT_PREVIEW_LIMIT) as unknown as BackupDatabaseHabitRow[];
+
+    const hasCompletedAt = getColumnNames(
+      database,
+      "habit_period_status"
+    ).includes("completed_at");
+    const activityDates = [
+      hasCompletedAt
+        ? readValue<string | null>(
+            database,
+            "select substr(max(completed_at), 1, 10) from habit_period_status"
+          )
+        : null,
+      readValue<string | null>(
+        database,
+        "select max(period_start) from habit_period_status where completed = 1 or completed_count > 0"
+      ),
+      readValue<string | null>(
+        database,
+        "select max(completed_date) from focus_sessions"
+      ),
+    ];
+
+    return {
+      completedHabitCount: count("habit_period_status where completed = 1"),
+      focusSessionCount: count("focus_sessions"),
+      habitCount: count("habits"),
+      habitPreviewTotalCount: count("habits where is_archived = 0"),
+      habits: habitRows.map((row) => ({
+        ...row,
+        selectedWeekdays: parseBackupHabitWeekdays(row.selectedWeekdays),
+      })),
+      latestActivityDate:
+        activityDates
+          .filter((date) => date !== null)
+          .toSorted()
+          .at(-1) ?? null,
+    };
+  });
+}
 
 export function replaceDatabase(
   sourcePath: string,
@@ -376,10 +324,7 @@ export function replaceDatabase(
     return;
   }
   close();
-  for (const sidecarPath of [`${databasePath}-shm`, `${databasePath}-wal`]) {
-    if (fs.existsSync(sidecarPath)) {
-      fs.rmSync(sidecarPath);
-    }
-  }
+  fs.rmSync(`${databasePath}-shm`, { force: true });
+  fs.rmSync(`${databasePath}-wal`, { force: true });
   fs.copyFileSync(sourcePath, databasePath);
 }

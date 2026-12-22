@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 
 import { runMigrations } from "./migrations";
 import { SqliteDatabaseClient } from "./sqlite-client";
@@ -14,20 +13,7 @@ function createTempDbPath(name: string): string {
   return path.join(tempDir, `${name}.sqlite`);
 }
 
-function canUseSqlite(): boolean {
-  try {
-    const sqlite = new Database(":memory:");
-    sqlite.close();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const describeWithSqlite =
-  canUseSqlite() || process.env["CI"] ? describe : describe.skip;
-
-describeWithSqlite("runMigrations", () => {
+describe("runMigrations", () => {
   it("initializes the database schema for a fresh install", () => {
     const databasePath = createTempDbPath("fresh-install");
     const client = new SqliteDatabaseClient({ databasePath });
@@ -38,19 +24,16 @@ describeWithSqlite("runMigrations", () => {
       .prepare(
         "select 1 from sqlite_master where type = 'table' and name = 'settings'"
       )
-      .pluck()
       .get();
     const habitStreakStateTableExists = sqlite
       .prepare(
         "select 1 from sqlite_master where type = 'table' and name = 'habit_streak_state'"
       )
-      .pluck()
       .get();
     const categoryStreakStateTableExists = sqlite
       .prepare(
         "select 1 from sqlite_master where type = 'table' and name = 'category_streak_state'"
       )
-      .pluck()
       .get();
     const habitPeriodStatusColumns = sqlite
       .prepare(`pragma table_info("habit_period_status")`)
@@ -70,9 +53,9 @@ describeWithSqlite("runMigrations", () => {
       .prepare(`select count(*) as count from "__drizzle_migrations"`)
       .get() as { count: number };
 
-    expect(settingsTableExists).toBe(1);
-    expect(habitStreakStateTableExists).toBe(1);
-    expect(categoryStreakStateTableExists).toBe(1);
+    expect(settingsTableExists).toBeDefined();
+    expect(habitStreakStateTableExists).toBeDefined();
+    expect(categoryStreakStateTableExists).toBeDefined();
     expect(
       habitPeriodStatusColumns.some((column) => column.name === "completed_at")
     ).toBe(true);
@@ -147,7 +130,7 @@ describeWithSqlite("runMigrations", () => {
 
   it("backfills legacy focus sessions without timer session ids", () => {
     const databasePath = createTempDbPath("legacy-focus-session-ids");
-    const sqlite = new Database(databasePath);
+    const sqlite = new DatabaseSync(databasePath);
 
     sqlite.exec(`
       CREATE TABLE "focus_sessions" (

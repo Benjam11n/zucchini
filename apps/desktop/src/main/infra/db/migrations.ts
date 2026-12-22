@@ -1,13 +1,7 @@
-/**
- * Database migration runner.
- *
- * Uses Drizzle Kit's `migrate` function to apply SQL migrations from the
- * `drizzle/` folder. Resolves the migrations path from either the current
- * working directory or the Electron app's packaged path.
- */
 import fs from "node:fs";
 import path from "node:path";
 
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 
 import { getElectronApp } from "./electron-app";
@@ -36,9 +30,8 @@ function resolveMigrationsFolder(): string {
 
 export function runMigrations(client: SqliteDatabaseClient): void {
   client.run("initializeSchema", () => {
-    const migrationsFolder = resolveMigrationsFolder();
-    migrate(client.getDrizzle(), {
-      migrationsFolder,
+    migrate(client.db as BetterSQLite3Database, {
+      migrationsFolder: resolveMigrationsFolder(),
     });
   });
 }

@@ -52,8 +52,6 @@ const publish = getGitHubPublishConfig(process.argv);
 const config: Configuration = {
   appId: "com.zucchini.habittracker",
   asarUnpack: [
-    "node_modules/better-sqlite3/build/Release/*.node",
-    "node_modules/better-sqlite3/bin/*/*.node",
     "node_modules/macos-notification-state/build/Release/*.node",
     "node_modules/windows-notification-state/build/Release/*.node",
   ],
@@ -67,9 +65,6 @@ const config: Configuration = {
     "drizzle/**",
     "package.json",
     "!dist-electron/**/*.map",
-    "!node_modules/better-sqlite3/build/Release/obj/**",
-    "!node_modules/better-sqlite3/deps/**",
-    "!node_modules/better-sqlite3/src/**",
   ],
   icon: "build/icon.png",
   mac: {

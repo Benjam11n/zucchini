@@ -1,572 +1,144 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
-const DEFAULT_TABLE_ROWS = [
-  "daily_summary",
-  "day_status",
-  "focus_quota_goals",
-  "focus_sessions",
-  "focus_timer_state",
-  "habit_period_status",
-  "habit_streak_state",
-  "habits",
-  "reminder_runtime_state",
-  "settings",
-  "streak_state",
-  "wind_down_action_status",
-  "wind_down_actions",
-  "wind_down_runtime_state",
-].map((name) => ({ name }));
+import { exportCsvData } from "./csv-export";
+import { getDatabasePreview, validateDatabase } from "./database-transfer";
+import { runMigrations } from "./migrations";
+import { SqliteDatabaseClient } from "./sqlite-client";
 
-const DEFAULT_COLUMN_ROWS = [
-  "action_id",
-  "all_completed",
-  "archived_at",
-  "available_freezes",
-  "best_streak",
-  "break_variant",
-  "category",
-  "category_preferences",
-  "completed",
-  "completed_at",
-  "completed_count",
-  "completed_date",
-  "completed_focus_cycles",
-  "created_at",
-  "current_streak",
-  "cycle_id",
-  "date",
-  "day_status",
-  "duration_seconds",
-  "ends_at",
-  "entry_kind",
-  "focus_cycles_before_long_break",
-  "focus_default_duration_seconds",
-  "focus_duration_ms",
-  "focus_long_break_seconds",
-  "focus_short_break_seconds",
-  "freeze_used",
-  "frequency",
-  "habit_category",
-  "habit_created_at",
-  "habit_id",
-  "habit_name",
-  "habit_selected_weekdays",
-  "habit_sort_order",
-  "habit_target_count",
-  "id",
-  "is_archived",
-  "kind",
-  "last_completed_break_completed_at",
-  "last_completed_break_timer_session_id",
-  "last_completed_break_variant",
-  "last_evaluated_date",
-  "last_midnight_warning_sent_at",
-  "last_missed_reminder_sent_at",
-  "last_reminder_sent_at",
-  "last_updated_at",
-  "launch_at_login",
-  "minimize_to_tray",
-  "name",
-  "period_end",
-  "period_start",
-  "phase",
-  "remaining_ms",
-  "reminder_enabled",
-  "reminder_snooze_minutes",
-  "reminder_time",
-  "reset_focus_timer_shortcut",
-  "selected_weekdays",
-  "snoozed_until",
-  "sort_order",
-  "started_at",
-  "status",
-  "streak_count_after_day",
-  "target_count",
-  "target_minutes",
-  "theme_mode",
-  "timer_session_id",
-  "timezone",
-  "toggle_focus_timer_shortcut",
-  "wind_down_time",
-].map((name) => ({ name }));
+let tempDir: string;
+let backupPath: string;
 
-function createMockDatabaseConstructor({
-  close = vi.fn(),
-  columnRowsByTable = {},
-  pragma = vi.fn(() => "ok"),
-  previewValues = {
-    completedHabitCount: 4,
-    focusSessionCount: 2,
-    habitCount: 3,
-    latestFocusDate: "2026-03-29",
-    latestHabitCompletedAt: "2026-03-30T14:15:16.789Z",
-    latestHabitPeriodStart: "2026-03-28",
-  },
-  rowsByTable = {},
-  tableRows = DEFAULT_TABLE_ROWS,
-}: {
-  close?: ReturnType<typeof vi.fn>;
-  columnRowsByTable?: Record<string, { name: string }[]>;
-  pragma?: ReturnType<typeof vi.fn>;
-  previewValues?: {
-    completedHabitCount: number;
-    focusSessionCount: number;
-    habitCount: number;
-    latestFocusDate: null | string;
-    latestHabitCompletedAt: null | string;
-    latestHabitPeriodStart: null | string;
-  };
-  rowsByTable?: Record<string, Record<string, unknown>[]>;
-  tableRows?: { name: string }[];
-}) {
-  const all = vi.fn((..._args: unknown[]) => []);
-  const database = {
-    close,
-    pragma,
-    prepare: vi.fn((statement: string) => ({
-      all: statement.includes("sqlite_master")
-        ? vi.fn(() => tableRows)
-        : vi.fn(() => {
-            const tableName = statement.match(
-              /pragma table_info\("([^"]+)"\)/u
-            )?.[1];
-            if (tableName) {
-              return columnRowsByTable[tableName] ?? DEFAULT_COLUMN_ROWS;
-            }
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "zucchini-transfer-test-"));
+  backupPath = path.join(tempDir, "backup.db");
+  const client = new SqliteDatabaseClient({ databasePath: backupPath });
+  runMigrations(client);
+  client.close();
+});
 
-            const selectedTableName = statement.match(
-              /select \* from "([^"]+)"/u
-            )?.[1];
+afterEach(() => {
+  fs.rmSync(tempDir, { force: true, recursive: true });
+});
 
-            if (selectedTableName) {
-              return rowsByTable[selectedTableName] ?? [];
-            }
-
-            if (
-              statement.includes("from habits") &&
-              statement.includes("order by")
-            ) {
-              return rowsByTable["habits"] ?? [];
-            }
-
-            return all();
-          }),
-      get: vi.fn(() => {
-        if (statement.includes("count(*)") && statement.includes("habits")) {
-          return { count: previewValues.habitCount };
-        }
-
-        if (
-          statement.includes("count(*)") &&
-          statement.includes("focus_sessions")
-        ) {
-          return { count: previewValues.focusSessionCount };
-        }
-
-        if (
-          statement.includes("count(*)") &&
-          statement.includes("habit_period_status")
-        ) {
-          return { count: previewValues.completedHabitCount };
-        }
-
-        if (statement.includes("max(completed_at)")) {
-          return { value: previewValues.latestHabitCompletedAt };
-        }
-
-        if (statement.includes("max(period_start)")) {
-          return { value: previewValues.latestHabitPeriodStart };
-        }
-
-        if (statement.includes("max(completed_date)")) {
-          return { value: previewValues.latestFocusDate };
-        }
-
-        return {};
-      }),
-    })),
-  };
-
-  function MockDatabase() {
-    return database;
-  }
-
-  class MockSqliteError extends Error {
-    code: string;
-
-    constructor(message: string, code = "SQLITE_ERROR") {
-      super(message);
-      this.code = code;
-      this.name = "MockSqliteError";
-    }
-  }
-
-  return {
-    default: Object.assign(MockDatabase, {
-      SqliteError: MockSqliteError,
-      prototype: database,
-    }),
-  };
+function editBackup(sql: string): void {
+  const database = new DatabaseSync(backupPath);
+  database.exec("pragma foreign_keys = off");
+  database.exec(sql);
+  database.close();
 }
 
-describe("SqliteDatabaseClient.validateDatabase()", () => {
-  afterEach(() => {
-    vi.resetModules();
-    vi.clearAllMocks();
+describe(validateDatabase, () => {
+  it("accepts a zucchini backup", () => {
+    expect(() => validateDatabase(backupPath)).not.toThrow();
   });
 
-  it("accepts a structurally valid zucchini backup", async () => {
-    const close = vi.fn();
-    const pragma = vi.fn(() => "ok");
+  it("accepts legacy backups without habit completion timestamps", () => {
+    editBackup("alter table habit_period_status drop column completed_at");
 
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({ close, pragma })
-    );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(() => client.validateDatabase("/tmp/backup.db")).not.toThrow();
-    expect(pragma).toHaveBeenCalledWith("integrity_check(1)", {
-      simple: true,
-    });
-    expect(close).toHaveBeenCalledOnce();
+    expect(() => validateDatabase(backupPath)).not.toThrow();
   });
 
-  it("accepts legacy backups without habit completion timestamps", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        columnRowsByTable: {
-          habit_period_status: DEFAULT_COLUMN_ROWS.filter(
-            ({ name }) => name !== "completed_at"
-          ),
-        },
-      })
-    );
+  it("rejects files that are not sqlite databases", () => {
+    fs.writeFileSync(backupPath, "not a database".repeat(100));
 
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(() => client.validateDatabase("/tmp/backup.db")).not.toThrow();
+    expect(() => validateDatabase(backupPath)).toThrow("not a database");
   });
 
-  it("rejects files that fail the sqlite integrity check", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        pragma: vi.fn(() => "database disk image is malformed"),
-      })
-    );
+  it.each([
+    ["drop table settings", "Backup is missing the Zucchini settings table"],
+    [
+      'create table "../outside" (value text)',
+      "Backup contains an unexpected table: ../outside",
+    ],
+    [
+      "alter table settings drop column theme_mode",
+      "Backup is missing the Zucchini settings.theme_mode column",
+    ],
+  ])("rejects a backup after %s", (sql, message) => {
+    editBackup(sql);
 
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(() => client.validateDatabase("/tmp/backup.db")).toThrow(
-      "SQLite integrity check failed"
-    );
-  });
-
-  it("rejects sqlite files that are missing zucchini tables", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        tableRows: DEFAULT_TABLE_ROWS.filter(({ name }) => name !== "settings"),
-      })
-    );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(() => client.validateDatabase("/tmp/backup.db")).toThrow(
-      "Backup is missing the Zucchini settings table"
-    );
-  });
-
-  it("rejects sqlite files that contain unexpected user tables", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        tableRows: [...DEFAULT_TABLE_ROWS, { name: "../outside" }],
-      })
-    );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(() => client.validateDatabase("/tmp/backup.db")).toThrow(
-      "Backup contains an unexpected table: ../outside"
-    );
-  });
-
-  it("rejects sqlite files that are missing zucchini table columns", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        columnRowsByTable: {
-          settings: DEFAULT_COLUMN_ROWS.filter(
-            ({ name }) => name !== "theme_mode"
-          ),
-        },
-      })
-    );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(() => client.validateDatabase("/tmp/backup.db")).toThrow(
-      "Backup is missing the Zucchini settings.theme_mode column"
-    );
+    expect(() => validateDatabase(backupPath)).toThrow(message);
   });
 });
 
-describe("SqliteDatabaseClient.getDatabasePreview()", () => {
-  afterEach(() => {
-    vi.resetModules();
-    vi.clearAllMocks();
+describe(getDatabasePreview, () => {
+  beforeEach(() => {
+    editBackup(`
+      insert into habits (id, name, category, frequency, target_count, sort_order, is_archived, created_at) values
+        (1, 'Old', 'fitness', 'daily', 1, 0, 1, '2026-03-01T00:00:00.000Z'),
+        (2, '6500 steps', 'fitness', 'weekly', 3, 1, 0, '2026-03-01T00:00:00.000Z');
+      insert into habit_pause_periods (habit_id, paused_at) values (2, '2026-03-29T12:00:00.000Z');
+      insert into habit_period_status (habit_id, habit_name, habit_category, habit_created_at, habit_sort_order, frequency, period_start, period_end, completed, completed_at) values
+        (2, '6500 steps', 'fitness', '2026-03-01T00:00:00.000Z', 1, 'weekly', '2026-03-23', '2026-03-29', 1, '2026-03-30T14:15:16.789Z'),
+        (2, '6500 steps', 'fitness', '2026-03-01T00:00:00.000Z', 1, 'weekly', '2026-03-30', '2026-04-05', 0, null);
+    `);
   });
 
-  it("returns backup counts and latest activity date", async () => {
-    const sqliteMock = createMockDatabaseConstructor({
-      previewValues: {
-        completedHabitCount: 9,
-        focusSessionCount: 5,
-        habitCount: 7,
-        latestFocusDate: "2026-03-29",
-        latestHabitCompletedAt: "2026-03-30T14:15:16.789Z",
-        latestHabitPeriodStart: "2026-03-28",
-      },
-    });
-    vi.doMock("better-sqlite3", () => sqliteMock);
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(client.getDatabasePreview("/tmp/backup.db")).toStrictEqual({
-      completedHabitCount: 9,
-      focusSessionCount: 5,
-      habitCount: 7,
-      habitPreviewTotalCount: 7,
-      habits: [],
+  it("returns counts, active habits, and the latest activity date", () => {
+    expect(getDatabasePreview(backupPath)).toStrictEqual({
+      completedHabitCount: 1,
+      focusSessionCount: 0,
+      habitCount: 2,
+      habitPreviewTotalCount: 1,
+      habits: [
+        {
+          category: "fitness",
+          frequency: "weekly",
+          id: 2,
+          name: "6500 steps",
+          pausedAt: "2026-03-29T12:00:00.000Z",
+          selectedWeekdays: null,
+          sortOrder: 1,
+          targetCount: 3,
+        },
+      ],
       latestActivityDate: "2026-03-30",
     });
-    expect(sqliteMock.default.prototype.prepare).toHaveBeenCalledWith(
-      "select count(*) as count from habit_period_status where completed = 1"
-    );
   });
 
-  it("previews legacy backups without habit completion timestamps", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        columnRowsByTable: {
-          habit_period_status: DEFAULT_COLUMN_ROWS.filter(
-            ({ name }) => name !== "completed_at"
-          ),
-        },
-        previewValues: {
-          completedHabitCount: 2,
-          focusSessionCount: 1,
-          habitCount: 3,
-          latestFocusDate: "2026-03-27",
-          latestHabitCompletedAt: "2026-03-30T14:15:16.789Z",
-          latestHabitPeriodStart: "2026-03-28",
-        },
-      })
+  it("previews legacy backups without completion timestamps", () => {
+    editBackup("alter table habit_period_status drop column completed_at");
+
+    expect(getDatabasePreview(backupPath).latestActivityDate).toBe(
+      "2026-03-23"
     );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(client.getDatabasePreview("/tmp/backup.db")).toStrictEqual({
-      completedHabitCount: 2,
-      focusSessionCount: 1,
-      habitCount: 3,
-      habitPreviewTotalCount: 3,
-      habits: [],
-      latestActivityDate: "2026-03-28",
-    });
-  });
-
-  it("returns active habit rows for restore previews", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        rowsByTable: {
-          habits: [
-            {
-              category: "fitness",
-              frequency: "weekly",
-              id: 2,
-              isArchived: 0,
-              name: "6500 steps",
-              pausedAt: "2026-03-29T12:00:00.000Z",
-              selectedWeekdays: null,
-              sortOrder: 1,
-              targetCount: 3,
-            },
-          ],
-        },
-      })
-    );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: "/tmp/live.db",
-    });
-
-    expect(client.getDatabasePreview("/tmp/backup.db").habits).toStrictEqual([
-      {
-        category: "fitness",
-        frequency: "weekly",
-        id: 2,
-        name: "6500 steps",
-        pausedAt: "2026-03-29T12:00:00.000Z",
-        selectedWeekdays: null,
-        sortOrder: 1,
-        targetCount: 3,
-      },
-    ]);
   });
 });
 
-describe("SqliteDatabaseClient.exportCsvData()", () => {
-  let tempDir: string;
-
-  beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "zucchini-csv-test-"));
-  });
-
-  afterEach(() => {
-    vi.resetModules();
-    vi.clearAllMocks();
-    fs.rmSync(tempDir, { force: true, recursive: true });
-  });
-
-  it("exports zucchini tables as stable CSV files", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        columnRowsByTable: {
-          day_status: [{ name: "id" }, { name: "note" }, { name: "optional" }],
-        },
-        rowsByTable: {
-          day_status: [
-            {
-              id: 1,
-              note: "plain",
-              optional: null,
-            },
-            {
-              id: 2,
-              note: 'comma, quote " and\nnewline',
-              optional: "value",
-            },
-          ],
-        },
-        tableRows: [{ name: "day_status" }, { name: "z_notes" }],
-      })
+describe(exportCsvData, () => {
+  it("escapes delimiters and neutralizes spreadsheet formulas", () => {
+    const database = new DatabaseSync(":memory:");
+    database.exec(
+      'create table habits (id, name, target_count); create table "../outside" (value)'
     );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: path.join(tempDir, "live.db"),
-    });
+    const insert = database.prepare("insert into habits values (?, ?, ?)");
+    insert.run(1, '=IMPORTXML("https://example.com")', 1);
+    insert.run(2, "+SUM(1,2)", -5);
+    insert.run(3, "-formula", null);
+    insert.run(4, "@cmd", 4);
+    insert.run(5, "\tindented", 5);
+    insert.run(6, "\rcarriage", 6);
+    insert.run(7, 'comma, quote " and\nnewline', 7);
 
     const exportPath = path.join(tempDir, "csv");
-    client.exportCsvData(exportPath);
-    client.close();
-
-    expect(fs.readdirSync(exportPath)).toStrictEqual(["day_status.csv"]);
-    expect(
-      fs.readFileSync(path.join(exportPath, "day_status.csv"), "utf-8")
-    ).toBe(
-      'id,note,optional\n1,plain,\n2,"comma, quote "" and\nnewline",value\n'
-    );
-  });
-
-  it("does not write csv files for crafted table names outside the export directory", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        columnRowsByTable: {
-          habits: [{ name: "id" }, { name: "name" }],
-        },
-        rowsByTable: {
-          "../outside": [{ value: "owned" }],
-          habits: [{ id: 1, name: "Read" }],
-        },
-        tableRows: [{ name: "../outside" }, { name: "habits" }],
-      })
-    );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: path.join(tempDir, "live.db"),
-    });
-
-    const exportPath = path.join(tempDir, "csv");
-    client.exportCsvData(exportPath);
-    client.close();
+    exportCsvData(database, exportPath);
+    database.close();
 
     expect(fs.existsSync(path.join(tempDir, "outside.csv"))).toBe(false);
     expect(fs.readdirSync(exportPath)).toStrictEqual(["habits.csv"]);
-    expect(fs.readFileSync(path.join(exportPath, "habits.csv"), "utf-8")).toBe(
-      "id,name\n1,Read\n"
-    );
-  });
-
-  it("neutralizes spreadsheet formulas in string cells", async () => {
-    vi.doMock("better-sqlite3", () =>
-      createMockDatabaseConstructor({
-        columnRowsByTable: {
-          habits: [{ name: "id" }, { name: "name" }, { name: "target_count" }],
-        },
-        rowsByTable: {
-          habits: [
-            {
-              id: 1,
-              name: '=IMPORTXML("https://example.com")',
-              target_count: 1,
-            },
-            { id: 2, name: "+SUM(1,2)", target_count: -5 },
-            { id: 3, name: "-formula", target_count: 3 },
-            { id: 4, name: "@cmd", target_count: 4 },
-            { id: 5, name: "\tindented", target_count: 5 },
-            { id: 6, name: "\rcarriage", target_count: 6 },
-          ],
-        },
-        tableRows: [{ name: "habits" }],
-      })
-    );
-
-    const { SqliteDatabaseClient } = await import("./sqlite-client");
-    const client = new SqliteDatabaseClient({
-      databasePath: path.join(tempDir, "live.db"),
-    });
-
-    const exportPath = path.join(tempDir, "csv");
-    client.exportCsvData(exportPath);
-    client.close();
-
     expect(fs.readFileSync(path.join(exportPath, "habits.csv"), "utf-8")).toBe(
       [
         "id,name,target_count",
         '1,"\'=IMPORTXML(""https://example.com"")",1',
         '2,"\'+SUM(1,2)",-5',
-        "3,'-formula,3",
+        "3,'-formula,",
         "4,'@cmd,4",
         "5,'\tindented,5",
         '6,"\'\rcarriage",6',
+        '7,"comma, quote "" and\nnewline",7',
         "",
       ].join("\n")
     );

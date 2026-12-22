@@ -4,7 +4,6 @@ const shared = {
   deps: {
     alwaysBundle: [/^drizzle-orm(\/.*)?$/u, "zod"],
     neverBundle: [
-      "better-sqlite3",
       "electron",
       "electron-updater",
       "macos-notification-state",
