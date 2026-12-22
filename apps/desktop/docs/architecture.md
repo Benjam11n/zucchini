@@ -1,8 +1,10 @@
 # Architecture
 
 Dependencies flow one way: runtime code may depend on pure code, never the
-reverse. Fallow enforces most of these rules through `boundaries` in
-[`.fallowrc.json`](../../../.fallowrc.json).
+reverse. Fallow enforces the split between `web`, `main`, `preload`, `renderer`,
+and `shared` through `boundaries` in
+[`.fallowrc.json`](../../../.fallowrc.json). The finer rules below are
+conventions.
 
 ## Allowed Imports
 
