@@ -1,10 +1,6 @@
 {
   "name": "zucchini-workspace",
   "private": true,
-  "workspaces": [
-    "apps/desktop",
-    "apps/web"
-  ],
   "type": "module",
   "scripts": {
     "preinstall": "node scripts/check-node-version.mjs",
@@ -15,20 +11,17 @@
     "marketing:screenshot": "node apps/desktop/scripts/generate-marketing-screenshot.mjs",
     "test:desktop": "pnpm --dir apps/desktop test",
     "typecheck:desktop": "pnpm --dir apps/desktop run typecheck",
-    "fallow": "fallow",
     "fallow:dead-code": "fallow dead-code",
     "fallow:dupes": "fallow dupes",
-    "fallow:health": "fallow health",
-    "fallow:audit": "fallow audit",
     "format": "ultracite fix .",
     "lint": "ultracite check .",
     "check": "pnpm run lint && pnpm run fallow:dead-code && pnpm run fallow:dupes && pnpm run typecheck:desktop && pnpm run test:desktop && pnpm run build:web"
   },
   "devDependencies": {
-    "fallow": "^3.36.0",
-    "oxfmt": "^0.74.0",
-    "oxlint": "^1.66.0",
-    "ultracite": "^7.7.0"
+    "fallow": "^3.58.0",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "ultracite": "^8.3.2"
   },
   "engines": {
     "node": "24.x",
