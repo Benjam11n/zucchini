@@ -4,49 +4,34 @@
 
 # Zucchini
 
-Zucchini is now a small pnpm workspace monorepo with:
+A local-first desktop habit tracker for people who want momentum, not
+micromanagement. Your data stays on your machine.
 
-- `apps/desktop`: the Electron habit tracker
-- `apps/web`: the marketing/download site
+- **Today:** daily, weekly, and monthly habits, with streaks and freezes that
+  forgive a bad day.
+- **Focus:** a focus timer with a floating widget and time goals.
+- **History, insights, and weekly reviews:** see progress and spot trends.
+- **Wind down:** an evening checklist.
+- **Reminders and tray:** useful without staying in front.
+- **Backups:** export, restore, and automatic backups.
 
-## Tooling
+Built with Electron, React, TypeScript, and SQLite.
 
-- Node 24.x
-- pnpm 10.27.0
+## Repository
 
-The desktop app is a local-first habit tracker for people who want momentum,
-not micromanagement.
+- `apps/desktop`: the Electron app
+- `apps/web`: the marketing and download site
 
-It gives you a focused daily view, gentle reminders, streak protection, and
-clear history so you can keep showing up without handing your routines over to
-another cloud service.
+Requires Node 24.x and pnpm 10.27.0.
 
-## Why Zucchini
-
-- Local-first by default, with your data stored on your machine.
-- Fast daily check-ins with habits built around real schedules.
-- Streaks and freezes that reward consistency without punishing one bad day.
-- Visual history and weekly reviews that make progress easy to see.
-- Desktop reminders and tray behavior that keep the app useful throughout the
-  day.
-
-## What You Get
-
-- A Today view for quickly checking off daily and longer-cycle habits.
-- Weekly review cards and charts for spotting trends before motivation drops.
-- Flexible habit management with categories, frequencies, and reordering.
-- Reminder settings for staying on track without keeping the app front and
-  center.
-- A desktop app built with Electron, React, TypeScript, and SQLite.
-
-## Built For Real Life
-
-Zucchini is designed for personal systems that need to survive busy days,
-missed days, and imperfect routines. The app keeps the interface lightweight,
-stores progress locally, and focuses on clear feedback instead of noisy
-gamification.
+```bash
+pnpm install
+pnpm run dev:desktop
+```
 
 ## Documentation
 
-Desktop technical and operational documentation now lives in
-[apps/desktop/docs/README.md](./apps/desktop/docs/README.md).
+- [Development](./apps/desktop/docs/development.md): setup, commands, and test
+  data
+- [Architecture](./apps/desktop/docs/architecture.md): layers and import rules
+- [Changelog](./CHANGELOG.md)

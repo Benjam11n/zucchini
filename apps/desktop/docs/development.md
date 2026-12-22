@@ -1,86 +1,60 @@
 # Development
 
-## Overview
+Requires Node 24.x and pnpm 10.27.0. Run every command from the repository
+root.
 
-Zucchini is a local-first Electron app with a React renderer, TypeScript across
-the stack, and SQLite for persistence.
-
-## Requirements
-
-- Node 24.x
-- pnpm
-- Node-compatible desktop environment for Electron development
-
-## Install
-
-Install dependencies from the repository root:
+## Setup
 
 ```bash
 pnpm install
+pnpm run dev:desktop
 ```
 
-If the desktop app later reports a native module load failure during local
-development, rebuild the desktop native dependencies explicitly:
+If a native module fails to load, rebuild it:
 
 ```bash
 pnpm --dir apps/desktop rebuild:native
 ```
 
-## Common Commands
+## Commands
 
-```bash
-pnpm run dev:desktop
-pnpm run build:desktop
-pnpm --dir apps/desktop typecheck
-pnpm run lint
-pnpm run test:desktop
-pnpm run fallow:dead-code
-pnpm --dir apps/desktop react-doctor
-pnpm --dir apps/desktop dist:desktop
-```
+| Command                                | Purpose                                                  |
+| -------------------------------------- | -------------------------------------------------------- |
+| `pnpm run format`                      | Fix formatting and lint                                  |
+| `pnpm run check`                       | Lint, Fallow, desktop typecheck and tests, and web build |
+| `pnpm run typecheck:desktop`           | Typecheck only                                           |
+| `pnpm run test:desktop`                | Tests only                                               |
+| `pnpm --dir apps/desktop test:e2e`     | Build, then drive the real app with Playwright           |
+| `pnpm run build:desktop`               | Production bundles                                       |
+| `pnpm --dir apps/desktop dist:desktop` | Build installers                                         |
+| `pnpm --dir apps/desktop db:generate`  | Generate a migration after a schema change               |
+| `pnpm --dir apps/desktop react-doctor` | Check React changes                                      |
+| `pnpm run marketing:screenshot`        | Regenerate the website's app screenshot                  |
 
-## Project Layout
+Before shipping, run `format`, `check`, then `test:e2e`.
 
-- `src/main`: Electron main process, services, repositories, notifications, and
-  scheduling.
-- `src/preload`: preload bridge exposed to the renderer.
-- `src/shared`: shared contracts, domain rules, and utilities.
-- `src/renderer`: React application, pages, features, and UI components.
-- `drizzle`: database migrations and metadata.
-- `build`: desktop app icons and packaging assets.
+If mocked modules fail in Vitest after a dependency update, delete
+`node_modules/.vitest-cache`.
 
-## Architecture Notes
+## Layout
 
-- Keep renderer code focused on UI and state flow.
-- Put business rules in `src/shared` or `src/main`.
-- Use the preload bridge for renderer-to-main communication.
-- Persist app data locally through SQLite and the repository layer.
-- See [Architecture](./architecture.md) for the full dependency-boundary model.
+- `src/main`: Electron main process
+- `src/preload`: bridge exposed to the renderer
+- `src/renderer`: React app
+- `src/shared`: contracts, domain rules, and read models
+- `drizzle`: database migrations
+- `build`: icons and packaging assets
 
-## Quality Checks
+See [Architecture](./architecture.md) for how these may depend on each other.
 
-Before shipping changes, run:
+## Test Data
 
-```bash
-pnpm run format
-pnpm run lint
-pnpm run test:desktop
-pnpm run fallow:dead-code
-```
-
-Use `pnpm --dir apps/desktop typecheck` when you want a quick
-TypeScript-only validation, and `pnpm --dir apps/desktop react-doctor`
-after meaningful React changes.
-
-## Test Data Fixtures
-
-Generate local SQLite fixtures for manual smoke testing and larger local data
-loads:
+Generate a demo database, then restore it through Settings > Backups & data:
 
 ```bash
 pnpm --dir apps/desktop testdata:generate --overwrite
 pnpm --dir apps/desktop testdata:generate --days 730 --output demo.db
 ```
 
-The default output is `src/test/fixtures/db/zucchini-demo.db`. Generated `.db`
-files are not committed. Import them through Settings > Backups & data.
+The default output is `apps/desktop/src/test/fixtures/db/zucchini-demo.db`.
+Generated `.db` files are not committed.

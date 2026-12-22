@@ -8,12 +8,6 @@
 - `apps/web` = marketing/download site. See `apps/web/AGENTS.md`.
 - Keep apps separate. Do not share code unless duplication becomes real maintenance cost.
 
-## Communication
-
-- Use `caveman` skill for user-facing replies. Default intensity: `ultra`.
-- Suspend caveman when user asks for normal/formal/more detailed writing.
-- Keep code, commits, PR text, docs, and durable artifacts normal.
-
 ## Workflow
 
 - Use Node from `.nvmrc`: `source "$HOME/.nvm/nvm.sh" && nvm use` when available.
