@@ -1,40 +1,28 @@
 # AGENTS.md
 
-## Scope
-
-- Zucchini is a local-first habit tracker built as an Electron desktop app.
-- Zucchini is a pnpm monorepo.
-- `apps/desktop` = Electron app. See `apps/desktop/AGENTS.md`.
-- `apps/web` = marketing/download site. See `apps/web/AGENTS.md`.
-- Keep apps separate. Do not share code unless duplication becomes real maintenance cost.
+Zucchini is a local-first habit tracker. `apps/desktop` is the Electron app and
+`apps/web` is the marketing site. Each has its own `AGENTS.md`; read it before
+working there. The two apps share no code.
 
 ## Workflow
 
-- Use Node from `.nvmrc`: `source "$HOME/.nvm/nvm.sh" && nvm use` when available.
-- Run commands from repo root with `pnpm`.
-- Prefer root scripts: `dev:desktop`, `dev:web`, `build:desktop`, `build:web`, `check`.
-- Do not start dev servers unless user explicitly asks.
-- Before finalizing code changes: `pnpm run format`.
-- After meaningful changes: run relevant validation; for broad changes run `pnpm run check`.
+- Run commands from the repo root. mise provides Node and pnpm (`mise install`);
+  prefix commands with `mise exec --` if your shell doesn't activate it.
+- Start dev servers only when the user asks.
+- Finish code changes with `pnpm run format`, then `pnpm run check`.
+- Treat Fallow findings as leads: check ownership, dynamic loading, and app
+  boundaries before deleting anything.
 
-## Checks
+## Code
 
-- `pnpm run check` = lint, Fallow dead-code, Fallow dupes, desktop typecheck, desktop tests, web build.
-- Treat Fallow as intelligence. Do not delete/fix findings without checking ownership, dynamic loading, and app boundaries.
+- Make small, typed, direct changes.
+- Import from the file that defines a thing; no barrel files.
+- Make invalid states hard to represent, and validate at boundaries.
+- Keep side effects at the edges and logic pure.
+- When something changes, update every caller; leave no compatibility shims.
+- Fix accessibility findings with semantic markup, not lint suppression.
 
-## Code Defaults
+## UI
 
-- Root package is ESM: use `.mjs` or native ESM for root scripts/config.
-- Prefer small, typed, direct changes over broad refactors.
-- Avoid barrel files and broad re-export layers.
-- Keep invalid states hard to represent with explicit types and boundary validation.
-- Keep side effects at system edges; keep pure logic easy to test.
-- Do not keep shims or backward-compatibility code only for backward compatibility.
-- Prefer semantic markup and accessible labels over lint suppression.
-
-## UI Defaults
-
-- Clean, minimal, modern UI.
-- Few cards; no card-wrapping every section.
-- Fewer clicks, obvious primary actions, inline controls.
-- Use existing desktop shadcn UI and theme tokens before bespoke styling.
+- Clean and minimal: few cards, few clicks, obvious primary actions, inline
+  controls.

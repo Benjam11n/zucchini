@@ -1,31 +1,10 @@
 # AGENTS.md
 
-## Scope
+Static React and Vite marketing site, deployed by Vercel.
 
-- `apps/web` is the static React/Vite marketing/download site.
-- Keep it separate from Electron runtime.
-- Current scope: product framing, marketing, and download entry points.
-
-## Workflow
-
-- Run from repo root.
-- Web commands: `pnpm --dir apps/web ...`.
-- Validate meaningful web changes with `pnpm run lint`, `pnpm run build:web`, and `pnpm --dir apps/web react-doctor`.
-
-## Architecture
-
-- Do not introduce Electron, preload, desktop state, or desktop-only shared code.
-- Prefer plain React, local CSS, small components, and direct composition.
-- Avoid premature routing, data layers, or framework complexity.
-- Keep download links and external URLs explicit and easy to update.
-
-## Design
-
-- Keep site simple, readable, and marketing-focused.
-- Preserve clear visual direction without technical complexity.
-- Favor clear markup/names over component generalization.
-
-## Tests
-
-- Build correctness is main validation.
-- Add tests only when page behavior becomes interactive or stateful.
+- Use plain React, local CSS, and small components. It needs no router, data
+  layer, or desktop code.
+- Keep external and download links in `src/constants.ts`.
+- A passing `pnpm run build:web` is the main check. Add tests only for
+  interactive or stateful behavior.
+- The app preview image is generated: run `pnpm run marketing:screenshot`.
