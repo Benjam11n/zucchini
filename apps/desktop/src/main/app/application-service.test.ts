@@ -831,7 +831,8 @@ describe("habit categories", () => {
       type: "habit.toggle",
     });
 
-    expect(patch.categoryStreaks?.productivity).toStrictEqual({
+    expect(patch.streak.currentStreak).toBe(3);
+    expect(patch.categoryStreaks.productivity).toStrictEqual({
       bestStreak: 1,
       category: "productivity",
       currentStreak: 1,

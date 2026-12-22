@@ -41,7 +41,7 @@ function getNextCompletedCount(
 function applyHabitStatusPatch({
   habit: nextHabit,
   ...patch
-}: HabitStatusPatch & Partial<Pick<TodayState, "habitStreaks">>): void {
+}: Pick<HabitStatusPatch, "habit"> & Partial<TodayState>): void {
   useTodayStore.setState(({ todayState }) => ({
     todayState: todayState && {
       ...todayState,

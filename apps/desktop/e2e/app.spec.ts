@@ -58,6 +58,7 @@ test("adds a habit, opens every page, and keeps it completed after a restart", a
   await expect(habit).not.toBeChecked();
   await habit.click();
   await expect(habit).toBeChecked();
+  await expect(page.getByText("Best: 1 day")).toBeVisible();
 
   for (const [name, text] of PAGES) {
     await page.getByRole("tab", { exact: true, name }).click();

@@ -1,7 +1,10 @@
-import type { CategoryStreak } from "@/shared/domain/category-streak";
-import type { HabitCategory, HabitWithStatus } from "@/shared/domain/habit";
+import type { HabitWithStatus } from "@/shared/domain/habit";
+import type { TodayState } from "@/shared/read-models/today-state";
 
-export interface HabitStatusPatch {
-  categoryStreaks?: Record<HabitCategory, CategoryStreak>;
+/** What changes on the Today page when a habit's progress changes. */
+export interface HabitStatusPatch extends Pick<
+  TodayState,
+  "categoryStreaks" | "streak"
+> {
   habit: HabitWithStatus;
 }

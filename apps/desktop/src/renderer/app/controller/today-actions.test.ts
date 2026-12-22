@@ -37,9 +37,11 @@ describe("runTodayCommand()", () => {
       currentStreak: 1,
     });
 
-    resolve({ habit: doneHabit });
+    const streak = { ...createTestTodayState().streak, currentStreak: 4 };
+    resolve({ ...createTestTodayState(), habit: doneHabit, streak });
     await expect(result).resolves.toBe(true);
     expect(isDone()).toBe(true);
+    expect(useTodayStore.getState().todayState?.streak).toEqual(streak);
   });
 
   it("ignores the response to an older click on the same habit", async () => {
@@ -63,9 +65,9 @@ describe("runTodayCommand()", () => {
       runTodayCommand({ ...TOGGLE }),
       runTodayCommand({ ...TOGGLE }),
     ];
-    responses[1].resolve({ habit });
+    responses[1].resolve({ ...createTestTodayState(), habit });
     await clicks[1];
-    responses[0].resolve({ habit: doneHabit });
+    responses[0].resolve({ ...createTestTodayState(), habit: doneHabit });
     await clicks[0];
 
     expect(isDone()).toBe(false);

@@ -88,13 +88,13 @@ export class AppApplicationService implements ApplicationService {
   }
 
   private getHabitStatusPatch(habitId: number): HabitStatusPatch {
-    const { categoryStreaks, habits } = this.getTodayState();
+    const { categoryStreaks, habits, streak } = this.getTodayState();
     const habit = habits.find(({ id }) => id === habitId);
     if (!habit) {
       throw new Error(`Habit ${habitId} is not scheduled for today.`);
     }
 
-    return { categoryStreaks, habit };
+    return { categoryStreaks, habit, streak };
   }
 
   private adjustHabitProgress(
