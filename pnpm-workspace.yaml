@@ -12,6 +12,5 @@ onlyBuiltDependencies:
   - electron-winstaller
   - esbuild
   - macos-notification-state
-  - msw
   - sharp
   - windows-notification-state
