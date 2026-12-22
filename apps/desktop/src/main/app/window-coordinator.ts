@@ -77,7 +77,6 @@ export class WindowCoordinator {
   }
 
   // The focus widget needs the same updates as the main window.
-  // oxlint-disable-next-line eslint/class-methods-use-this
   broadcast(channel: string, payload: unknown): void {
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send(channel, payload);

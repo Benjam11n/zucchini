@@ -17,7 +17,6 @@ const handlers = new Map<
 vi.mock<typeof ElectronModule>(import("electron"), async (importOriginal) => {
   const actual = await importOriginal();
 
-  // oxlint-disable-next-line eslint/sort-keys
   return {
     ...actual,
     ipcMain: {

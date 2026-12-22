@@ -1,4 +1,3 @@
-// oxlint-disable-next-line eslint/sort-keys
 export const APP_IPC_CHANNELS = {
   chooseBackupForRestore: "app:chooseBackupForRestore",
   command: "app:command",

@@ -19,7 +19,6 @@ export class AppErrorBoundary extends Component<
     return { hasError: true };
   }
 
-  // oxlint-disable-next-line eslint/class-methods-use-this
   override componentDidCatch(error: unknown): void {
     console.error("Renderer error boundary caught an error.", error);
   }

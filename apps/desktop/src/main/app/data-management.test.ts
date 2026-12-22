@@ -13,7 +13,6 @@ function createTempDataDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "zucchini-restore-"));
 }
 
-// oxlint-disable-next-line eslint/sort-keys
 function createMocks() {
   const backupPath = path.join(createTempDataDir(), "backup.db");
   fs.writeFileSync(backupPath, "backup");
