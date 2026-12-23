@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.1.2-beta.18 - 2026-12-23
+
+Changes since `v0.1.2-beta.17`.
+
+### Other
+
+- Build the Mac app on macOS 26
+
 ## 0.1.2-beta.17 - 2026-12-22
 
 Changes since `v0.1.2-beta.16`.
