@@ -19,7 +19,7 @@ jobs:
         include:
           - os: windows-2022
             artifact_name: release-build-windows
-          - os: macos-14
+          - os: macos-26
             artifact_name: release-build-macos
 
     steps:
@@ -114,7 +114,7 @@ jobs:
           - os: windows-2022
             artifact_name: release-build-windows
             release_script: dist:release:win
-          - os: macos-14
+          - os: macos-26
             artifact_name: release-build-macos
             release_script: dist:release:mac
 
