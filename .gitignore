@@ -30,3 +30,6 @@ apps/*/.vite/
 !.env.example
 
 .electron-runtime/
+
+# Downloaded by scripts/fetch-fonts.mjs
+satoshi-*.woff2

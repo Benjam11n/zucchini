@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "pnpm run typecheck && vite build",
+    "dev": "node ../../scripts/fetch-fonts.mjs && vite",
+    "build": "node ../../scripts/fetch-fonts.mjs && pnpm run typecheck && vite build",
     "audit:ci": "pnpm audit --prod --audit-level high",
     "typecheck": "tsgo -p tsconfig.json --noEmit",
     "react-doctor": "npx -y react-doctor@0.9.18 . --verbose --diff"
