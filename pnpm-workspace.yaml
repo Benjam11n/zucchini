@@ -7,6 +7,14 @@ minimumReleaseAgeExclude:
   - oxfmt
   - oxlint
 
+# Safe versions of packages whose users still ask for vulnerable ones. Remove an
+# override once `pnpm audit` passes without it.
+overrides:
+  "esbuild@<0.25.0": ^0.25.12
+  "minimatch@>=7.0.0 <11.0.8": ^11.0.8
+  "semver@>=7.0.0 <7.8.6": ^7.8.6
+  "tar@<8.0.2": ^8.0.2
+
 onlyBuiltDependencies:
   - electron
   - electron-winstaller
