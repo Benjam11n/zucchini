@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.1.2-beta.19 - 2026-12-24
+
+Changes since `v0.1.2-beta.18`.
+
+### Refactors
+
+- Remove Wind Down
+
+### Documentation
+
+- Add the MIT license
+
+### Other
+
+- Update dependencies and replace vulnerable ones
+- Download Satoshi instead of tracking it
+
 ## 0.1.2-beta.18 - 2026-12-23
 
 Changes since `v0.1.2-beta.17`.
