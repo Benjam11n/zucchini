@@ -35,3 +35,8 @@ pnpm run dev:desktop
   data
 - [Architecture](./apps/desktop/docs/architecture.md): layers and import rules
 - [Changelog](./CHANGELOG.md)
+
+## License
+
+[MIT](./LICENSE). The Satoshi font is not part of this repository and has its
+own license.
