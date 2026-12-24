@@ -29,9 +29,6 @@ interface AppConfig {
     };
     initialAvailableFreezes: number;
   };
-  windDown: {
-    defaultTime: string;
-  };
 }
 
 export const APP_CONFIG = {
@@ -71,8 +68,5 @@ export const APP_CONFIG = {
       weeklyStreakDays: 7,
     },
     initialAvailableFreezes: 1,
-  },
-  windDown: {
-    defaultTime: "21:30",
   },
 } as const satisfies AppConfig;

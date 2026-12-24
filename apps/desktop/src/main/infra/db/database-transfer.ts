@@ -111,9 +111,6 @@ const REQUIRED_BACKUP_SCHEMA = {
     "id",
     "last_evaluated_date",
   ],
-  wind_down_action_status: ["action_id", "completed", "completed_at", "date"],
-  wind_down_actions: ["created_at", "id", "name", "sort_order"],
-  wind_down_runtime_state: ["id", "last_reminder_sent_at"],
 } as const;
 
 export const ZUCCHINI_TABLE_NAMES = [
@@ -131,14 +128,15 @@ export const ZUCCHINI_TABLE_NAMES = [
   "reminder_runtime_state",
   "settings",
   "streak_state",
-  "wind_down_action_status",
-  "wind_down_actions",
-  "wind_down_runtime_state",
 ] as const;
 
 const ALLOWED_BACKUP_TABLE_NAME_SET = new Set<string>([
   ...ZUCCHINI_TABLE_NAMES,
   "__drizzle_migrations",
+  // Left over from a removed feature, but still in every database.
+  "wind_down_action_status",
+  "wind_down_actions",
+  "wind_down_runtime_state",
 ]);
 
 interface BackupDatabaseHabitRow {

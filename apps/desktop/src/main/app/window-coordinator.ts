@@ -64,18 +64,6 @@ export class WindowCoordinator {
     window.showInactive();
   }
 
-  showWindDown(): void {
-    const { webContents } = this.showMainWindow();
-    const requestNavigation = () =>
-      webContents.send(APP_IPC_CHANNELS.windDownNavigationRequested);
-
-    if (webContents.isLoading()) {
-      webContents.once("did-finish-load", requestNavigation);
-    } else {
-      requestNavigation();
-    }
-  }
-
   // The focus widget needs the same updates as the main window.
   broadcast(channel: string, payload: unknown): void {
     for (const window of BrowserWindow.getAllWindows()) {

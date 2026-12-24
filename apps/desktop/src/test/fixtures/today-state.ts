@@ -1,15 +1,9 @@
 import { createDefaultAppSettings } from "@/shared/domain/settings";
 import type { TodayState } from "@/shared/read-models/today-state";
 
-export function createEmptyTodayDetails(
-  date: string
-): Pick<
+export function createEmptyTodayDetails(): Pick<
   TodayState,
-  | "categoryStreaks"
-  | "focusQuotaGoals"
-  | "habitCarryovers"
-  | "habitStreaks"
-  | "windDown"
+  "categoryStreaks" | "focusQuotaGoals" | "habitCarryovers" | "habitStreaks"
 > {
   return {
     categoryStreaks: {
@@ -24,13 +18,6 @@ export function createEmptyTodayDetails(
     focusQuotaGoals: [],
     habitCarryovers: [],
     habitStreaks: {},
-    windDown: {
-      actions: [],
-      completedCount: 0,
-      date,
-      isComplete: false,
-      totalCount: 0,
-    },
   };
 }
 
@@ -40,7 +27,7 @@ export function createTestTodayState(
   const date = overrides.date ?? "2026-03-10";
 
   return {
-    ...createEmptyTodayDetails(date),
+    ...createEmptyTodayDetails(),
     date,
     dayStatus: null,
     focusMinutes: 0,

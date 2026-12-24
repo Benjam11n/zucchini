@@ -24,7 +24,6 @@ import {
   markWeeklyReviewSeen,
   useWeeklyReviewStore,
 } from "@/renderer/features/weekly-review/state/weekly-review-store";
-import { WindDownPage } from "@/renderer/features/wind-down/wind-down-page";
 import { HabitCategoryPreferencesProvider } from "@/renderer/shared/providers/habit-category-preferences";
 import { isMonday } from "@/shared/domain/date-key";
 import type { HistorySummaryDay } from "@/shared/domain/history";
@@ -85,16 +84,7 @@ function CurrentPage({
           focusQuotaGoals={todayState.focusQuotaGoals}
           habits={managedHabits}
           onCommand={runTodayCommand}
-          onOpenWindDown={() => changeTab("windDown")}
           settings={settings}
-        />
-      );
-    }
-    case "windDown": {
-      return (
-        <WindDownPage
-          onCommand={runTodayCommand}
-          windDown={todayState.windDown}
         />
       );
     }

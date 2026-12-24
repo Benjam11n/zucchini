@@ -29,7 +29,8 @@ import {
 import { WindowCoordinator } from "@/main/app/window-coordinator";
 import { applyWindowThemeMode } from "@/main/app/window-theme";
 import { createFocusTimerCoordinator } from "@/main/features/focus/timer-coordinator";
-import { createReminderCoordinator } from "@/main/features/reminders/coordinator";
+import * as notifications from "@/main/features/reminders/notifications";
+import { ReminderScheduler } from "@/main/features/reminders/reminder-scheduler";
 import { registerIpcHandlers } from "@/main/infra/ipc/handlers";
 import { SqliteAppRepository } from "@/main/infra/persistence/sqlite-app-repository";
 import { APP_UPDATER_CHANNELS } from "@/shared/contracts/app-updater";
@@ -61,10 +62,11 @@ const shortcuts = createFocusTimerGlobalShortcutManager({
 function createRuntime() {
   const repository = new SqliteAppRepository();
   const service = new AppApplicationService(repository, systemClock);
-  const reminders = createReminderCoordinator({
+  const reminders = new ReminderScheduler({
     getTodayState: () => service.read({ type: "today.get" }),
-    onOpenWindDown: () => windows.showWindDown(),
-    repository,
+    loadState: () => repository.reminderRuntimeState.getState(),
+    notifier: notifications,
+    saveState: (state) => repository.reminderRuntimeState.saveState(state),
   });
   const tray = createAppTray({
     onOpen: () => windows.showMainWindow(),
@@ -117,7 +119,7 @@ async function start(): Promise<void> {
   setDockIcon();
 
   runtime = createRuntime();
-  const { applySettings, autoBackup, reminders, repository, service } = runtime;
+  const { applySettings, autoBackup, repository, service } = runtime;
 
   const dataManagement = createDataManagementActions({
     app,
@@ -148,7 +150,6 @@ async function start(): Promise<void> {
     onRestoreBackup: dataManagement.restoreBackup,
     onSettingsChanged: applySettings,
     onShowFocusWidget: () => windows.showFocusWidget(),
-    onWindDownChanged: ({ settings }) => reminders.schedule(settings),
     service,
   });
 

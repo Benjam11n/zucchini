@@ -24,14 +24,7 @@ describe(AppShell, () => {
     );
 
     // One list for the desktop rail and one for narrow windows.
-    for (const name of [
-      "Today",
-      "Focus",
-      "Wind Down",
-      "Insights",
-      "History",
-      "Settings",
-    ]) {
+    for (const name of ["Today", "Focus", "Insights", "History", "Settings"]) {
       expect(screen.getAllByRole("tab", { name })).toHaveLength(2);
     }
     for (const text of ["Banner", "Page", "Sidebar"]) {

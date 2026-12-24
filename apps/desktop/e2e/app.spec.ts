@@ -8,7 +8,6 @@ import type { ElectronApplication, Page } from "@playwright/test";
 /** Each page with text that only shows once the page has loaded. */
 const PAGES = [
   ["Focus", "Focused work timer"],
-  ["Wind Down", "No wind down actions yet."],
   ["Insights", "No insights yet"],
   ["History", "1 tracked days"],
   ["Settings", "Appearance"],

@@ -33,8 +33,7 @@ function resolveMascotAssetPath(filename: string): string {
 export function showDesktopNotification(
   title: string,
   body: string,
-  iconFilename?: string,
-  onClick?: () => void
+  iconFilename?: string
 ): void {
   if (!Notification.isSupported()) {
     return;
@@ -52,10 +51,6 @@ export function showDesktopNotification(
           }
         : {}),
     });
-
-    if (onClick) {
-      notification.on("click", onClick);
-    }
 
     notification.show();
   } catch {
@@ -139,14 +134,5 @@ export function showSnoozedReminder(minutes: number): void {
     "Snooze finished",
     `Your ${minutes}-minute Zucchini snooze has ended. You still have habits closing today.`,
     "mascot-reminder.png"
-  );
-}
-
-export function showWindDownReminder(onClick: () => void): void {
-  showDesktopNotification(
-    "Start wind down",
-    "Your wind down routine is ready.",
-    "mascot-sleepy.png",
-    onClick
   );
 }

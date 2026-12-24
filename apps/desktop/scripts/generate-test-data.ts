@@ -81,9 +81,6 @@ function chance(probability: number): boolean {
 for (const payload of HABITS) {
   service.execute({ payload, type: "habit.create" });
 }
-for (const name of ["Tidy desk", "Put phone away"]) {
-  service.execute({ payload: { name }, type: "windDown.createAction" });
-}
 service.execute({
   payload: { frequency: "weekly", targetMinutes: 300 },
   type: "focusQuotaGoal.upsert",
@@ -107,14 +104,6 @@ for (let day = 0; day < dayCount; day += 1) {
       service.execute({
         payload: { habitId: carryover.id, sourceDate: carryover.sourceDate },
         type: "today.toggleCarryover",
-      });
-    }
-  }
-  for (const action of state.windDown?.actions ?? []) {
-    if (chance(0.7)) {
-      service.execute({
-        payload: { actionId: action.id },
-        type: "windDown.toggleAction",
       });
     }
   }

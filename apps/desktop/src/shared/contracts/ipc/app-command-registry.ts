@@ -11,12 +11,10 @@ import type { TodayState } from "@/shared/read-models/today-state";
 
 import {
   createHabitPayloadSchema,
-  createWindDownActionPayloadSchema,
   focusQuotaGoalIdPayloadSchema,
   focusQuotaGoalUpsertPayloadSchema,
   habitIdPayloadSchema,
   renameHabitPayloadSchema,
-  renameWindDownActionPayloadSchema,
   reorderHabitPayloadSchema,
   setDayStatusPayloadSchema,
   toggleCarryoverPayloadSchema,
@@ -24,7 +22,6 @@ import {
   updateHabitFrequencyPayloadSchema,
   updateHabitTargetCountPayloadSchema,
   updateHabitWeekdaysPayloadSchema,
-  windDownActionIdPayloadSchema,
 } from "./app-schemas";
 
 export const appCommandSchemas = {
@@ -50,10 +47,6 @@ export const appCommandSchemas = {
   "settings.update": appSettingsSchema,
   "today.setDayStatus": setDayStatusPayloadSchema,
   "today.toggleCarryover": toggleCarryoverPayloadSchema,
-  "windDown.createAction": createWindDownActionPayloadSchema,
-  "windDown.deleteAction": windDownActionIdPayloadSchema,
-  "windDown.renameAction": renameWindDownActionPayloadSchema,
-  "windDown.toggleAction": windDownActionIdPayloadSchema,
 } satisfies Record<string, ZodType>;
 
 /** Every command that is not listed here returns the new `TodayState`. */

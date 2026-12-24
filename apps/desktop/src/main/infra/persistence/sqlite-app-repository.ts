@@ -9,8 +9,6 @@ import { SqliteHistoryRepository } from "./history-repository";
 import { SqliteReminderRuntimeStateRepository } from "./reminder-runtime-state-repository";
 import { SqliteSettingsRepository } from "./settings-repository";
 import { SqliteStreakRepository } from "./streak-repository";
-import { SqliteWindDownActionRepository } from "./wind-down-action-repository";
-import { SqliteWindDownRuntimeStateRepository } from "./wind-down-runtime-state-repository";
 
 export class SqliteAppRepository {
   readonly client: SqliteDatabaseClient;
@@ -22,8 +20,6 @@ export class SqliteAppRepository {
   readonly settings: SqliteSettingsRepository;
   readonly reminderRuntimeState: SqliteReminderRuntimeStateRepository;
   readonly streaks: SqliteStreakRepository;
-  readonly windDownActions: SqliteWindDownActionRepository;
-  readonly windDownRuntimeState: SqliteWindDownRuntimeStateRepository;
 
   constructor(options: { databasePath?: string } = {}) {
     this.client = new SqliteDatabaseClient(options);
@@ -41,10 +37,6 @@ export class SqliteAppRepository {
       this.client
     );
     this.streaks = new SqliteStreakRepository(this.client);
-    this.windDownActions = new SqliteWindDownActionRepository(this.client);
-    this.windDownRuntimeState = new SqliteWindDownRuntimeStateRepository(
-      this.client
-    );
   }
 
   initializeSchema(): void {

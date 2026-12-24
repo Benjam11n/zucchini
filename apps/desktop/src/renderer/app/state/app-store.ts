@@ -1,12 +1,6 @@
 import { create } from "zustand";
 
-export type AppTab =
-  | "focus"
-  | "history"
-  | "insights"
-  | "settings"
-  | "today"
-  | "windDown";
+export type AppTab = "focus" | "history" | "insights" | "settings" | "today";
 
 interface AppStoreState {
   bootError: string | null;

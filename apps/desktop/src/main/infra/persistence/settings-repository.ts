@@ -42,7 +42,12 @@ export class SqliteSettingsRepository {
       return defaults;
     }
 
-    const { id: _id, categoryPreferences, ...columns } = row;
+    const {
+      id: _id,
+      windDownTime: _windDownTime,
+      categoryPreferences,
+      ...columns
+    } = row;
     const stored = {
       ...columns,
       categoryPreferences: parseJson(categoryPreferences),

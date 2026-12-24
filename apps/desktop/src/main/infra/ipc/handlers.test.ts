@@ -93,7 +93,6 @@ function createRegisterOptions(
     onRestoreBackup: vi.fn(() => Promise.resolve(true)),
     onSettingsChanged: vi.fn(),
     onShowFocusWidget: vi.fn(),
-    onWindDownChanged: vi.fn(),
     service: createService(),
     ...overrides,
   };

@@ -3,7 +3,6 @@ import {
   Brain,
   CalendarDays,
   CircleHelp,
-  MoonStar,
   Settings2,
   Timer,
 } from "lucide-react";
@@ -18,7 +17,6 @@ import { TabsList, TabsTrigger } from "@/renderer/shared/components/ui/tabs";
 const TABS: { icon: LucideIcon; label: string; value: AppTab }[] = [
   { icon: CalendarDays, label: "Today", value: "today" },
   { icon: Timer, label: "Focus", value: "focus" },
-  { icon: MoonStar, label: "Wind Down", value: "windDown" },
   { icon: Brain, label: "Insights", value: "insights" },
   { icon: BarChart3, label: "History", value: "history" },
   { icon: Settings2, label: "Settings", value: "settings" },
@@ -53,7 +51,7 @@ export function AppNav() {
         </TabsList>
 
         <div className="flex flex-1 justify-center lg:hidden">
-          <TabsList className="grid w-full max-w-5xl grid-cols-6 bg-muted/80 p-1">
+          <TabsList className="grid w-full max-w-5xl grid-cols-5 bg-muted/80 p-1">
             {TABS.map(({ icon: Icon, label, value }) => (
               <TabsTrigger
                 aria-label={label}

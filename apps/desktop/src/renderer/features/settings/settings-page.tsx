@@ -8,7 +8,6 @@ import { PomodoroSettingsCard } from "@/renderer/features/settings/components/po
 import { ReminderSettingsCard } from "@/renderer/features/settings/components/reminder-settings-card/reminder-settings-card";
 import { SettingsCardHeader } from "@/renderer/features/settings/components/settings-card-header/settings-card-header";
 import { UpdateSettingsCard } from "@/renderer/features/settings/components/update-settings-card/update-settings-card";
-import { WindDownSettingsCard } from "@/renderer/features/settings/components/wind-down-settings-card/wind-down-settings-card";
 import {
   changeSettings,
   useSettingsStore,
@@ -42,7 +41,6 @@ interface SettingsPageProps {
   focusQuotaGoals: FocusQuotaGoalWithStatus[];
   habits: Habit[];
   onCommand: RunTodayCommand;
-  onOpenWindDown: () => void;
   settings: AppSettings;
 }
 
@@ -50,7 +48,6 @@ export function SettingsPage({
   focusQuotaGoals,
   habits,
   onCommand,
-  onOpenWindDown,
   settings,
 }: SettingsPageProps) {
   const { fieldErrors, savePhase } = useSettingsStore();
@@ -100,10 +97,6 @@ export function SettingsPage({
         </TabsContent>
 
         <TabsContent className="grid gap-6" value="habits">
-          <WindDownSettingsCard
-            {...cardProps}
-            onOpenWindDown={onOpenWindDown}
-          />
           <CategorySettingsCard {...cardProps} />
           <Card>
             <SettingsCardHeader

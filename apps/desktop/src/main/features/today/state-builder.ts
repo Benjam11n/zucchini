@@ -121,11 +121,6 @@ export function buildTodayState(
   const focusSeconds = repository.focusSessions
     .listSessionsInRange(today, today)
     .reduce((total, session) => total + session.durationSeconds, 0);
-  const windDownActions =
-    repository.windDownActions.getActionsWithStatus(today);
-  const windDownCompletedCount = windDownActions.filter(
-    ({ completed }) => completed
-  ).length;
 
   return {
     categoryStreaks: buildCategoryStreaks(
@@ -145,15 +140,6 @@ export function buildTodayState(
     streak: {
       ...settledStreak,
       ...previewOpenDay(settledStreak, allCompleted, dayStatus),
-    },
-    windDown: {
-      actions: windDownActions,
-      completedCount: windDownCompletedCount,
-      date: today,
-      isComplete:
-        windDownActions.length > 0 &&
-        windDownCompletedCount === windDownActions.length,
-      totalCount: windDownActions.length,
     },
   };
 }

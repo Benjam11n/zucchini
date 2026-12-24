@@ -33,7 +33,7 @@ const FEATURES = [
     title: "Focus rhythm",
   },
   {
-    description: "Set daily reminders, snooze timing, and wind-down defaults.",
+    description: "Set daily reminders and snooze timing.",
     eyebrow: "Reminders",
     image: "feature-reminders.webp",
     title: "Gentle reminders",
@@ -55,8 +55,8 @@ export function FeatureHighlightsDialog({ trigger }: { trigger: ReactNode }) {
         <DialogHeader>
           <DialogTitle>Feature highlights</DialogTitle>
           <DialogDescription className="sr-only">
-            See how habit streaks, freeze awards, focus sessions, reminders, and
-            wind-down settings work.
+            See how habit streaks, freeze awards, focus sessions, and reminders
+            work.
           </DialogDescription>
         </DialogHeader>
 

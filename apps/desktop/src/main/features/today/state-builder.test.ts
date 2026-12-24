@@ -9,7 +9,6 @@ import { createEmptyTodayDetails } from "@/test/fixtures/today-state";
 function createRepository(
   overrides: {
     ensureStatusRowsForDate?: ReturnType<typeof vi.fn>;
-    ensureWindDownStatusRowsForDate?: ReturnType<typeof vi.fn>;
     getFocusQuotaGoalsWithStatusForDate?: ReturnType<typeof vi.fn>;
     getFocusSessionsInRange?: ReturnType<typeof vi.fn>;
     getDayStatus?: ReturnType<typeof vi.fn>;
@@ -20,7 +19,6 @@ function createRepository(
     getPersistedHabitStreakStates?: ReturnType<typeof vi.fn>;
     getPersistedStreakState?: ReturnType<typeof vi.fn>;
     getSettings?: ReturnType<typeof vi.fn>;
-    getWindDownActionsWithStatus?: ReturnType<typeof vi.fn>;
   } = {}
 ): SqliteAppRepository {
   return {
@@ -76,10 +74,6 @@ function createRepository(
           currentStreak: 0,
           lastEvaluatedDate: "2026-03-07",
         })),
-    },
-    windDownActions: {
-      getActionsWithStatus:
-        overrides.getWindDownActionsWithStatus ?? vi.fn(() => []),
     },
   } as never;
 }
@@ -556,7 +550,7 @@ describe("state builder", () => {
   describe("buildTodayPreviewSummary", () => {
     it("marks the day as complete when all daily habits are done", () => {
       const todayState = {
-        ...createEmptyTodayDetails("2026-03-08"),
+        ...createEmptyTodayDetails(),
         date: "2026-03-08",
         dayStatus: null,
         focusMinutes: 30,
@@ -597,7 +591,7 @@ describe("state builder", () => {
 
     it("marks the day as incomplete when any daily habit is not done", () => {
       const todayState = {
-        ...createEmptyTodayDetails("2026-03-08"),
+        ...createEmptyTodayDetails(),
         date: "2026-03-08",
         dayStatus: null,
         focusMinutes: 0,
@@ -652,7 +646,7 @@ describe("state builder", () => {
 
     it("ignores weekly habits when evaluating daily completion", () => {
       const todayState = {
-        ...createEmptyTodayDetails("2026-03-08"),
+        ...createEmptyTodayDetails(),
         date: "2026-03-08",
         dayStatus: null,
         focusMinutes: 0,

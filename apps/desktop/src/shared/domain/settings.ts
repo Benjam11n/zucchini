@@ -88,7 +88,6 @@ export interface AppSettings extends PomodoroTimerSettings {
   resetFocusTimerShortcut: string;
   themeMode: ThemeMode;
   toggleFocusTimerShortcut: string;
-  windDownTime: string;
 }
 
 /** Works in the main process and in the renderer, which has no `process`. */
@@ -136,7 +135,6 @@ export function createDefaultAppSettings(): AppSettings {
     reminderSnoozeMinutes: APP_CONFIG.reminders.defaultSnoozeMinutes,
     reminderTime: APP_CONFIG.reminders.defaultTime,
     themeMode: "system",
-    windDownTime: APP_CONFIG.windDown.defaultTime,
   };
 }
 

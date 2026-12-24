@@ -43,10 +43,6 @@ export const habitIdPayloadSchema = z.strictObject({
   habitId: habitIdSchema,
 });
 
-export const windDownActionIdPayloadSchema = z.strictObject({
-  actionId: habitIdSchema,
-});
-
 export const createHabitPayloadSchema = z.strictObject({
   category: habitCategorySchema,
   frequency: habitFrequencySchema,
@@ -106,15 +102,6 @@ export const setDayStatusPayloadSchema = z.strictObject({
 export const toggleCarryoverPayloadSchema = z.strictObject({
   habitId: habitIdSchema,
   sourceDate: dateKeySchema,
-});
-
-export const createWindDownActionPayloadSchema = z.strictObject({
-  name: habitNameSchema,
-});
-
-export const renameWindDownActionPayloadSchema = z.strictObject({
-  actionId: habitIdSchema,
-  name: habitNameSchema,
 });
 
 export const focusSessionListPayloadSchema = z

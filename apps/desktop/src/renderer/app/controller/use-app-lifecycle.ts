@@ -27,10 +27,6 @@ function getMillisecondsUntilTomorrow(): number {
 export function useAppLifecycle(todayDate: string | undefined): void {
   useEffect(() => {
     void loadApp();
-
-    return window.desktop.onWindDownNavigationRequested(() => {
-      useAppStore.setState({ tab: "windDown" });
-    });
   }, []);
 
   useEffect(() => {

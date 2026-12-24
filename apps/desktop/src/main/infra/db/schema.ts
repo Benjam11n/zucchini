@@ -181,6 +181,8 @@ export const reminderRuntimeState = sqliteTable("reminder_runtime_state", {
   snoozedUntil: text("snoozed_until"),
 });
 
+// Wind Down was removed. Its tables and `settings.wind_down_time` stay so that
+// existing databases and backups keep working without losing anything.
 export const windDownActions = sqliteTable("wind_down_actions", {
   createdAt: text("created_at").notNull(),
   id: integer().primaryKey({ autoIncrement: true }),
@@ -231,7 +233,9 @@ export const settings = sqliteTable("settings", {
   resetFocusTimerShortcut: text("reset_focus_timer_shortcut").notNull(),
   themeMode: text("theme_mode").notNull(),
   toggleFocusTimerShortcut: text("toggle_focus_timer_shortcut").notNull(),
-  windDownTime: text("wind_down_time").notNull(),
+  windDownTime: text("wind_down_time")
+    .notNull()
+    .$default(() => "21:30"),
 });
 
 export const schema = {

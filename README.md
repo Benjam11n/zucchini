@@ -11,7 +11,6 @@ micromanagement. Your data stays on your machine.
   forgive a bad day.
 - **Focus:** a focus timer with a floating widget and time goals.
 - **History, insights, and weekly reviews:** see progress and spot trends.
-- **Wind down:** an evening checklist.
 - **Reminders and tray:** useful without staying in front.
 - **Backups:** export, restore, and automatic backups.
 

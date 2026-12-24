@@ -281,29 +281,6 @@ export class AppApplicationService implements ApplicationService {
       );
       return this.getTodayState();
     },
-    "windDown.createAction": ({ payload }) => {
-      this.repository.windDownActions.createAction(payload.name, this.nowIso());
-      return this.getTodayState();
-    },
-    "windDown.deleteAction": ({ payload }) => {
-      this.repository.windDownActions.deleteAction(payload.actionId);
-      return this.getTodayState();
-    },
-    "windDown.renameAction": ({ payload }) => {
-      this.repository.windDownActions.renameAction(
-        payload.actionId,
-        payload.name
-      );
-      return this.getTodayState();
-    },
-    "windDown.toggleAction": ({ payload }) => {
-      this.repository.windDownActions.toggleAction(
-        this.clock.todayKey(),
-        payload.actionId,
-        this.nowIso()
-      );
-      return this.getTodayState();
-    },
   };
 
   private readonly queryHandlers: QueryHandlers = {

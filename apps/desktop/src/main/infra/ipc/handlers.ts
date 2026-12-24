@@ -32,7 +32,6 @@ import {
 import type { FocusSession } from "@/shared/domain/focus-session";
 import type { PersistedFocusTimerState } from "@/shared/domain/focus-timer";
 import type { AppSettings } from "@/shared/domain/settings";
-import type { TodayState } from "@/shared/read-models/today-state";
 
 interface RegisterIpcHandlersOptions {
   broadcastFocusSessionRecorded: (session: FocusSession) => void;
@@ -51,7 +50,6 @@ interface RegisterIpcHandlersOptions {
   onShowFocusWidget: () => void;
   service: ApplicationService;
   onSettingsChanged: (settings: AppSettings) => void;
-  onWindDownChanged: (todayState: TodayState) => void;
 }
 
 function registerHandler<TArgs extends unknown[], TResult>(
@@ -93,7 +91,6 @@ export function registerIpcHandlers({
   onShowFocusWidget,
   service,
   onSettingsChanged,
-  onWindDownChanged,
 }: RegisterIpcHandlersOptions): void {
   function runCommand(command: AppCommand) {
     const result = service.execute(command);
@@ -104,8 +101,6 @@ export function registerIpcHandlers({
       broadcastFocusTimerStateChanged(result as PersistedFocusTimerState);
     } else if (command.type === "settings.update") {
       onSettingsChanged(result as AppSettings);
-    } else if (command.type.startsWith("windDown.")) {
-      onWindDownChanged(result as TodayState);
     }
 
     return result;

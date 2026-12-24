@@ -62,7 +62,6 @@ export const appSettingsSchema = z
     resetFocusTimerShortcut: globalShortcutSchema,
     themeMode: z.enum(["system", "light", "dark"]),
     toggleFocusTimerShortcut: globalShortcutSchema,
-    windDownTime: timeOfDay("Wind down time must use HH:MM 24-hour format."),
   })
   .superRefine((settings, context) => {
     if (settings.focusLongBreakSeconds < settings.focusShortBreakSeconds) {

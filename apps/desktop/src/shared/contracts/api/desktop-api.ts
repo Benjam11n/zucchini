@@ -110,7 +110,6 @@ export interface DesktopApi {
   onFocusTimerShortcutStatusChanged: (
     listener: (status: FocusTimerShortcutStatus) => void
   ) => () => void;
-  onWindDownNavigationRequested: (listener: () => void) => () => void;
   onFocusSessionRecorded: (
     listener: (session: FocusSession) => void
   ) => () => void;

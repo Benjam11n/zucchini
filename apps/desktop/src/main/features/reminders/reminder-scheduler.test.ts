@@ -35,7 +35,7 @@ function buildTodayState(
   date = "2026-01-15"
 ): TodayState {
   return {
-    ...createEmptyTodayDetails(date),
+    ...createEmptyTodayDetails(),
     date,
     dayStatus: null,
     focusMinutes: 0,
