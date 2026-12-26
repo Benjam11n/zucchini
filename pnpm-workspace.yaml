@@ -16,12 +16,13 @@ overrides:
   "semver@>=7.0.0 <7.8.6": ^7.8.6
   "tar@<8.0.2": ^8.0.2
 
-onlyBuiltDependencies:
-  - electron
-  - electron-winstaller
-  - esbuild
-  - macos-notification-state
-  - sharp
-  - windows-notification-state
+# Packages whose install scripts may run. Anything not listed true stays blocked.
+allowBuilds:
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  macos-notification-state: true
+  sharp: true
+  windows-notification-state: true
 
 engineStrict: true
